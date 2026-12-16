@@ -97,15 +97,16 @@ export function Sinistros() {
                 const cl = client(c.client_id)
                 const late = c.next_check_date! < today
                 return (
-                  <li key={c.id} className="flex flex-wrap items-center gap-3 py-2.5">
+                  <li key={c.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 py-3 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
                     <DateChip iso={c.next_check_date!} tone={late ? 'text-danger' : 'text-warn'} />
-                    <button className="min-w-0 flex-1 text-left" onClick={() => setOpenId(c.id)}>
-                      <p className="truncate font-semibold">{c.process_number} · {cl?.name ?? '—'}</p>
-                      <p className="truncate text-sm text-graphite">
+                    <button className="min-w-0 text-left" onClick={() => setOpenId(c.id)}>
+                      <p className="truncate font-semibold">{c.process_number}</p>
+                      <p className="truncate text-sm">{cl?.name ?? '—'}</p>
+                      <p className="truncate text-xs text-graphite">
                         {insurerName(c.insurer_id)} · última atualização {sinceText(c.last_update_at)}
                       </p>
                     </button>
-                    <div className="flex items-center gap-2">
+                    <div className="col-span-2 flex items-center justify-end gap-2 sm:col-span-1">
                       <WhatsAppAction round phone={cl?.phone ?? null} text={`Olá, sobre o sinistro ${c.process_number}: `} />
                       <button className="btn border border-amber-200 bg-amber-50 px-3 py-1.5 text-warn hover:bg-amber-100" onClick={() => void snooze(c)} title={`Voltar a lembrar daqui a ${CLAIM_CHECK_DAYS} dias`}>
                         <Clock className="size-4" /> Sem novidades

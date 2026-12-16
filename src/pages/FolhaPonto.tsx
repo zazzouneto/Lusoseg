@@ -48,12 +48,12 @@ export function FolhaPonto() {
   return (
     <div className="space-y-4">
       {/* Navegação por mês */}
-      <div className="flex items-center gap-3">
-        <button className="circle-btn size-11 rounded-2xl" onClick={() => setPeriod(shift(period, -1))} aria-label="Mês anterior"><ChevronLeft className="size-5" /></button>
-        <h1 className="flex-1 whitespace-nowrap text-center text-lg font-extrabold">{FULL_MONTHS[m - 1]} {y}</h1>
-        <button className="circle-btn size-11 rounded-2xl" onClick={() => setPeriod(shift(period, 1))} aria-label="Mês seguinte"><ChevronRight className="size-5" /></button>
-        <button className="btn-ghost" onClick={() => setPeriod(currentPeriod())}>Hoje</button>
-        <button className="btn-primary" onClick={() => setAdding(true)}><Plus className="size-4" /> <span className="hidden sm:inline">Cliente</span></button>
+      <div className="flex items-center gap-2">
+        <button className="circle-btn size-10 rounded-2xl" onClick={() => setPeriod(shift(period, -1))} aria-label="Mês anterior"><ChevronLeft className="size-5" /></button>
+        <h1 className="min-w-0 flex-1 truncate text-center text-base font-extrabold sm:text-lg">{FULL_MONTHS[m - 1]} {y}</h1>
+        <button className="circle-btn size-10 rounded-2xl" onClick={() => setPeriod(shift(period, 1))} aria-label="Mês seguinte"><ChevronRight className="size-5" /></button>
+        <button className="btn-ghost px-3" onClick={() => setPeriod(currentPeriod())}>Hoje</button>
+        <button className="btn-primary size-10 p-0 sm:w-auto sm:px-4" aria-label="Adicionar cliente" onClick={() => setAdding(true)}><Plus className="size-4" /> <span className="hidden sm:inline">Cliente</span></button>
       </div>
 
       <Panel title="Folha de Ponto" hint={`confirmação mensal · ${MONTHS[m - 1].toLowerCase()} ${y}`}>

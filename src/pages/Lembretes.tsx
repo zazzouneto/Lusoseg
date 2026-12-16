@@ -47,18 +47,18 @@ export function Lembretes() {
             ) : (
               <ul className="divide-y divide-line">
                 {s.items.map((l) => (
-                  <li key={l.id} className="flex flex-wrap items-center gap-3 py-2.5">
+                  <li key={l.id} className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 py-3 sm:grid-cols-[auto_minmax(0,1fr)_auto_auto]">
                     <DateChip iso={l.follow_up_date!} tone={s.title === 'Atrasados' ? 'text-danger' : ''} />
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0">
                       <p className="truncate font-semibold">{l.name}</p>
-                      <p className="truncate text-sm text-graphite">
+                      <p className="line-clamp-2 text-sm text-graphite sm:truncate">
                         {l.line ?? 'sem ramo'}
                         {profile?.role === 'admin' && ` · ${promoterName(l.promoter_id)}`}
                         {l.notes && ` · ${l.notes}`}
                       </p>
                     </div>
                     <Money v={l.estimated_premium} className={`dashed text-sm font-bold ${s.tone}`} />
-                    <div className="flex items-center gap-2">
+                    <div className="col-span-3 flex items-center justify-end gap-2 sm:col-span-1">
                       <WhatsAppAction round phone={l.whatsapp} text={`Olá ${l.name.split(' ')[0]}, `} />
                       <button
                         className="btn border border-amber-200 bg-amber-50 px-3 py-1.5 text-warn hover:bg-amber-100"

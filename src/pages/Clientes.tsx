@@ -62,6 +62,8 @@ export function Clientes() {
     return out
   }, [clients, policies, q, promoter, insurer, month])
 
+  const chip = 'pill-select shrink-0 py-1.5 pr-8 text-sm'
+  const chipOn = 'border-navy bg-navy text-white'
   const total = results.reduce((s, r) => s + r.volume, 0)
   const promoters = profiles.filter((p) => p.role === 'promoter')
 
@@ -71,31 +73,39 @@ export function Clientes() {
         title="Clientes & Apólices"
         subtitle={<>{results.length} clientes · volume filtrado <Money v={total} className="font-bold text-navy" /></>}
         actions={
-          <button className="btn-primary" onClick={() => setNewClient(true)}>
+          <button className="btn-primary hidden sm:inline-flex" onClick={() => setNewClient(true)}>
             <Plus className="size-4" /> Novo cliente
           </button>
         }
       />
 
-      <div className="mb-4 grid gap-2 md:grid-cols-[2fr_1fr_1fr_1fr]">
-        <div className="relative">
-          <Search className="absolute left-3.5 top-3 size-4 text-graphite" />
+      <div className="mb-3 space-y-2 md:flex md:items-center md:gap-2 md:space-y-0">
+        <div className="relative md:flex-1">
+          <Search className="absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-graphite" />
           <input className="input rounded-full bg-white pl-9 shadow-card" placeholder="Nome, NIF, nº apólice ou matrícula" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
-        {isAdmin ? (
-          <select className="pill-select w-full" value={promoter} onChange={(e) => setPromoter(e.target.value)}>
-            <option value="">Todos os promotores</option>
-            {promoters.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
+        {/* Filtros em fila deslizante no telemóvel */}
+        <div className="no-scrollbar -mx-3 flex gap-2 overflow-x-auto px-3 md:mx-0 md:px-0">
+          {isAdmin && (
+            <select className={`${chip} ${promoter ? chipOn : ''}`} value={promoter} onChange={(e) => setPromoter(e.target.value)} aria-label="Promotor">
+              <option value="">Promotor</option>
+              {promoters.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
+            </select>
+          )}
+          <select className={`${chip} ${insurer ? chipOn : ''}`} value={insurer} onChange={(e) => setInsurer(e.target.value)} aria-label="Seguradora">
+            <option value="">Seguradora</option>
+            {insurers.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
           </select>
-        ) : <div className="hidden md:block" />}
-        <select className="pill-select w-full" value={insurer} onChange={(e) => setInsurer(e.target.value)}>
-          <option value="">Todas as seguradoras</option>
-          {insurers.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
-        </select>
-        <select className="pill-select w-full" value={month} onChange={(e) => setMonth(e.target.value)}>
-          <option value="">Qualquer mês de renovação</option>
-          {MONTHS.map((m, i) => <option key={m} value={i + 1}>{String(i + 1).padStart(2, '0')} · {m}</option>)}
-        </select>
+          <select className={`${chip} ${month ? chipOn : ''}`} value={month} onChange={(e) => setMonth(e.target.value)} aria-label="Mês de renovação">
+            <option value="">Mês de renovação</option>
+            {MONTHS.map((m, i) => <option key={m} value={i + 1}>Renova {String(i + 1).padStart(2, '0')} · {m}</option>)}
+          </select>
+          {(promoter || insurer || month || q) && (
+            <button className="shrink-0 rounded-full px-3 text-sm font-semibold text-accent" onClick={() => { setPromoter(''); setInsurer(''); setMonth(''); setQ('') }}>
+              Limpar
+            </button>
+          )}
+        </div>
       </div>
 
       {results.length === 0 ? (
@@ -108,8 +118,10 @@ export function Clientes() {
                 <Avatar name={c.name} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold">{c.name}</p>
-                  <p className="text-xs text-graphite">
-                    NIF {c.nif ?? '—'} · {matched.length} apólice(s){isAdmin && ` · ${promoterName(c.promoter_id)}`}
+                  <p className="truncate text-xs text-graphite">
+                    {matched.length} {matched.length === 1 ? 'apólice' : 'apólices'}
+                    {isAdmin && c.promoter_id && ` · ${promoterName(c.promoter_id)}`}
+                    <span className="hidden sm:inline"> · NIF {c.nif ?? '—'}</span>
                   </p>
                 </div>
                 <Money v={volume} className="font-bold" />
@@ -118,14 +130,35 @@ export function Clientes() {
               {open === c.id && (
                 <div className="bg-soft/70 px-4 py-4 sm:px-5">
                   <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-graphite">
-                    <span>{c.phone ?? 'sem telefone'}</span>·<span>{c.email ?? 'sem email'}</span>
-                    <span className="flex-1" />
+                    <div className="grid w-full gap-0.5 text-xs sm:flex sm:w-auto sm:gap-3 sm:text-sm">
+                      <span className="sm:hidden">NIF {c.nif ?? '—'}</span>
+                      <span>📞 {c.phone ?? 'sem telefone'}</span>
+                      <span className="truncate">✉️ {c.email ?? 'sem email'}</span>
+                    </div>
+                    <span className="hidden flex-1 sm:block" />
                     <WhatsAppAction phone={c.phone} />
                     <button className="btn-ghost px-3 py-1.5" onClick={() => setPolicyFor(c)}>
                       <Plus className="size-4" /> Apólice
                     </button>
                   </div>
-                  <div className="overflow-x-auto">
+                  {/* Telemóvel: apólices em cartões */}
+                  <ul className="space-y-2 sm:hidden">
+                    {matched.map((p) => (
+                      <li key={p.id} className="rounded-2xl bg-white p-3 shadow-card">
+                        <div className="flex items-baseline justify-between gap-2">
+                          <p className="font-semibold">{p.policy_number}</p>
+                          <Money v={p.annual_premium} className="font-bold" />
+                        </div>
+                        <p className="text-sm text-graphite">{insurerName(p.insurer_id)} · {p.line}</p>
+                        <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-graphite">
+                          {p.insured_object && <span>🚗 {p.insured_object}</span>}
+                          <span>Renova em {MONTHS[p.renewal_month - 1].toLowerCase()}</span>
+                        </p>
+                      </li>
+                    ))}
+                    {matched.length === 0 && <li className="text-sm text-graphite">Sem apólices.</li>}
+                  </ul>
+                  <div className="hidden overflow-x-auto sm:block">
                     <table className="w-full text-sm">
                       <thead className="text-left text-xs uppercase text-graphite">
                         <tr>

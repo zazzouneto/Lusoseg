@@ -126,8 +126,9 @@ export function Dashboard() {
                 <Link to={`/sinistros?id=${c.id}`} className="flex items-center gap-3 py-2.5">
                   <DateChip iso={c.next_check_date!} tone="text-warn" />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold">{c.process_number} · {client(c.client_id)?.name ?? '—'}</p>
-                    <p className="truncate text-sm text-graphite">{insurerName(c.insurer_id)} · última atualização {sinceText(c.last_update_at)}</p>
+                    <p className="truncate font-semibold">{c.process_number}</p>
+                    <p className="truncate text-sm">{client(c.client_id)?.name ?? '—'}</p>
+                    <p className="truncate text-xs text-graphite">{insurerName(c.insurer_id)} · atualizado {sinceText(c.last_update_at)}</p>
                   </div>
                   <span className="btn-ghost px-3 py-1.5">Ver</span>
                 </Link>
@@ -150,14 +151,14 @@ export function Dashboard() {
             {byPromoter.length === 0 && <Empty>Ainda sem promotores. <Link to="/equipa?novo=1" className="font-semibold text-accent">Adicionar membro</Link></Empty>}
             <ul className="space-y-1">
               {byPromoter.map((p) => (
-                <li key={p.id} className="grid grid-cols-[44px_minmax(0,1fr)_minmax(80px,140px)_auto] items-center gap-3 rounded-xl px-1 py-2">
-                  <Avatar name={p.name} />
+                <li key={p.id} className="grid grid-cols-[40px_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-2">
+                  <Avatar name={p.name} size="size-10" />
                   <div className="min-w-0">
                     <p className="truncate font-semibold">{p.name}</p>
-                    <p className="text-xs text-graphite">{p.leads} leads em aberto</p>
+                    <p className="text-xs text-graphite">{p.leads} {p.leads === 1 ? 'lead em aberto' : 'leads em aberto'}</p>
                   </div>
-                  <ProgressBar pct={p.pct} tone="bg-accent" />
-                  <Money v={p.volume} className="w-20 text-right text-sm font-bold" />
+                  <Money v={p.volume} className="text-right text-sm font-bold" />
+                  <div className="col-start-2 col-end-4"><ProgressBar pct={p.pct} tone="bg-accent" /></div>
                 </li>
               ))}
             </ul>
