@@ -109,7 +109,10 @@ do $$ begin assert current_setting('test.code') ~ '^LSG-[A-Z0-9]{4}-[A-Z0-9]{4}-
 set role authenticated;
 -- sem acesso direto à tabela de códigos
 set request.jwt.claim.sub = 'd0000000-0000-0000-0000-000000000003';
-do $$ begin assert (select count(*) from activation_codes) = 0; raise notice 'OK códigos invisíveis'; end $$;
+do $$ begin
+  perform count(*) from activation_codes;
+  raise exception 'FAIL códigos legíveis';
+exception when insufficient_privilege then raise notice 'OK códigos inacessíveis'; end $$;
 do $$ begin
   perform public.generate_activation_code('{"tenant_name":"x","slug":"x"}'::jsonb);
   raise exception 'FAIL authenticated gerou código';
