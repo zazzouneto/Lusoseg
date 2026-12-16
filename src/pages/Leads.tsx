@@ -119,7 +119,7 @@ export function Leads() {
           <table className="w-full text-sm">
             <thead className="text-left text-xs uppercase text-graphite">
               <tr>
-                <th className="px-4 py-3">Nome</th><th className="px-4">Ramo</th><th className="px-4">Etapa</th>
+                <th className="px-4 py-2.5">Nome</th><th className="px-4">Ramo</th><th className="px-4">Etapa</th>
                 {isAdmin && <th className="px-4">Promotor</th>}
                 <th className="px-4">Follow-up</th><th className="px-4 text-right">Prémio est.</th><th className="px-4" />
               </tr>

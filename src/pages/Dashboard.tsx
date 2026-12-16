@@ -88,9 +88,7 @@ export function Dashboard() {
   }
 
   return (
-    <div className="space-y-5">
-      <h1 className="text-xl font-extrabold tracking-tight">{isAdmin ? 'Visão geral' : `Olá, ${profile?.full_name.split(' ')[0]}`}</h1>
-
+    <div className="space-y-4">
       <Panel title="Precisam de atenção" hint="lembretes atrasados e para hoje">
         {attention.length === 0 ? (
           <Empty>Tudo em dia. Sem lembretes atrasados nem para hoje. 🎉</Empty>
@@ -99,7 +97,7 @@ export function Dashboard() {
             {attention.map((l) => {
               const late = r.overdue.includes(l)
               return (
-                <li key={l.id} className="flex items-center gap-3 py-3">
+                <li key={l.id} className="flex items-center gap-3 py-2.5">
                   <DateChip iso={l.follow_up_date!} tone={late ? 'text-danger' : ''} />
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold">{l.name}</p>
@@ -125,7 +123,7 @@ export function Dashboard() {
           <ul className="divide-y divide-line">
             {claimsToCheck(claims).map((c) => (
               <li key={c.id}>
-                <Link to={`/sinistros?id=${c.id}`} className="flex items-center gap-3 py-3">
+                <Link to={`/sinistros?id=${c.id}`} className="flex items-center gap-3 py-2.5">
                   <DateChip iso={c.next_check_date!} tone="text-warn" />
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold">{c.process_number} · {client(c.client_id)?.name ?? '—'}</p>
@@ -146,9 +144,10 @@ export function Dashboard() {
         <Kpi label="Carteira" value={k.clients} hint={`clientes · ${k.policies} apólices ativas`} />
       </div>
 
-      <div className="grid gap-5 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-2">
         {isAdmin && (
           <Panel title="Promotores" hint="volume de carteira">
+            {byPromoter.length === 0 && <Empty>Ainda sem promotores. <Link to="/equipa?novo=1" className="font-semibold text-accent">Adicionar membro</Link></Empty>}
             <ul className="space-y-1">
               {byPromoter.map((p) => (
                 <li key={p.id} className="grid grid-cols-[44px_minmax(0,1fr)_minmax(80px,140px)_auto] items-center gap-3 rounded-xl px-1 py-2">
@@ -180,6 +179,9 @@ export function Dashboard() {
         </Panel>
 
         <Panel title="Seguradora e ramo" hint="prémios anuais" className={isAdmin ? 'lg:col-span-2' : ''}>
+          {byInsurer.data.length === 0 ? (
+            <Empty>O gráfico aparece quando houver apólices. <Link to="/clientes?novo=1" className="font-semibold text-accent">Criar o primeiro cliente</Link></Empty>
+          ) : (
           <div className="money h-72">
             <ResponsiveContainer>
               <BarChart data={byInsurer.data}>
@@ -194,6 +196,7 @@ export function Dashboard() {
               </BarChart>
             </ResponsiveContainer>
           </div>
+          )}
         </Panel>
       </div>
     </div>

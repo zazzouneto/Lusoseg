@@ -35,7 +35,7 @@ export function Lembretes() {
   return (
     <>
       <PageHeader title="Central de Lembretes" subtitle="Follow-ups das leads em aberto" />
-      <div className="space-y-5">
+      <div className="space-y-4">
         {sections.map((s) => (
           <Panel
             key={s.title}
@@ -47,7 +47,7 @@ export function Lembretes() {
             ) : (
               <ul className="divide-y divide-line">
                 {s.items.map((l) => (
-                  <li key={l.id} className="flex flex-wrap items-center gap-3 py-3">
+                  <li key={l.id} className="flex flex-wrap items-center gap-3 py-2.5">
                     <DateChip iso={l.follow_up_date!} tone={s.title === 'Atrasados' ? 'text-danger' : ''} />
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-semibold">{l.name}</p>

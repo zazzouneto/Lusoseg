@@ -4,11 +4,12 @@ import { CLAIM_CHECK_DAYS, type Claim, type ClaimNote, type Client, type Insurer
 import { addDays, todayISO } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
 import * as demo from './demo'
+import { getMode, loadDb, saveDb } from './local'
 
 /**
  * Camada de dados única para a app.
  * - Supabase: lê tudo o que o RLS permite e volta a carregar em eventos Realtime.
- * - Demo: dados em memória, filtrados por papel para simular o RLS.
+ * - Demo: dados locais (exemplo ou zerados), filtrados por papel para simular o RLS.
  */
 interface DataState {
   loading: boolean
@@ -29,6 +30,9 @@ interface DataApi extends DataState {
   savePolicy: (policy: Omit<Policy, 'id' | 'active'>) => Promise<void>
   setTimesheetStatus: (clientId: string, period: string, status: TimesheetStatus) => Promise<void>
   setProfileActive: (id: string, active: boolean) => Promise<void>
+  /** Direção: novo membro da equipa (Supabase: convite por email via Edge Function `invite-member`). */
+  addMember: (m: { full_name: string; email: string; phone: string | null; role: 'admin' | 'promoter' }) => Promise<void>
+  updateClient: (id: string, patch: Partial<Client>) => Promise<void>
   saveClaim: (claim: Partial<Claim> & { client_id: string; process_number: string }) => Promise<void>
   /** Só a Direção (RLS). Reagenda o aviso para daqui a 3 dias. */
   addClaimNote: (claimId: string, body: string) => Promise<void>
@@ -47,17 +51,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
   const { profile } = useAuth()
   const [state, setState] = useState<DataState>(empty)
 
-  // ---------------- Demo (em memória) ----------------
-  const [demoDb, setDemoDb] = useState(() => ({
-    profiles: demo.demoProfiles,
-    insurers: demo.demoInsurers,
-    clients: demo.demoClients,
-    policies: demo.demoPolicies,
-    leads: demo.demoLeads,
-    timesheets: demo.demoTimesheets,
-    claims: demo.demoClaims,
-    claimNotes: demo.demoClaimNotes,
-  }))
+  // ---------------- Demo (guardado no aparelho) ----------------
+  const [demoDb, setDemoDb] = useState(() => loadDb())
+  useEffect(() => {
+    if (isDemo) saveDb(getMode(), demoDb)
+  }, [demoDb])
 
   const load = useCallback(async () => {
     if (!profile) return
@@ -268,6 +266,32 @@ export function DataProvider({ children }: { children: ReactNode }) {
           return
         }
         ensureOk(await sb.from('claims').update({ next_check_date }).eq('id', claimId))
+        await load()
+      },
+
+      async addMember(m) {
+        if (!sb) {
+          const activeCount = demoDb.profiles.filter((p) => p.role === 'promoter' && p.active).length
+          if (m.role === 'promoter' && activeCount >= demo.demoTenant.max_promoters) {
+            throw new Error(`Limite de ${demo.demoTenant.max_promoters} promotores ativos atingido.`)
+          }
+          setDemoDb((db) => ({
+            ...db,
+            profiles: [...db.profiles, { id: uid(), tenant_id: demo.demoTenant.id, role: m.role, full_name: m.full_name, phone: m.phone, active: true }],
+          }))
+          return
+        }
+        const { error } = await sb.functions.invoke('invite-member', { body: m })
+        if (error) throw error
+        await load()
+      },
+
+      async updateClient(id, patch) {
+        if (!sb) {
+          setDemoDb((db) => ({ ...db, clients: db.clients.map((c) => (c.id === id ? { ...c, ...patch } : c)) }))
+          return
+        }
+        ensureOk(await sb.from('clients').update(patch).eq('id', id))
         await load()
       },
 

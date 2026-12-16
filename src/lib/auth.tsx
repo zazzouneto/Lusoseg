@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import type { Session } from '@supabase/supabase-js'
 import { isDemo, supabase } from './supabase'
 import type { Profile } from './types'
-import { demoProfiles } from '@/data/demo'
+import { loadDb, setMode, type DemoMode } from '@/data/local'
 
 interface AuthApi {
   session: Session | null
@@ -10,15 +10,22 @@ interface AuthApi {
   loading: boolean
   signIn: (email: string, password: string) => Promise<void>
   signOut: () => Promise<void>
-  /** Apenas modo demo: alternar entre Direção e promotores para testar o RBAC. */
-  demoSwitch: (profileId: string) => void
+  /** Modo demo: entrar como um perfil da base local (exemplo ou zerada). */
+  demoSignIn: (mode: DemoMode, profileId: string) => void
 }
 
 const AuthContext = createContext<AuthApi | null>(null)
+const SESSION_KEY = 'lusoseg:sessao'
+
+function restoreDemoProfile(): Profile | null {
+  if (!isDemo) return null
+  const id = sessionStorage.getItem(SESSION_KEY)
+  return id ? (loadDb().profiles.find((p) => p.id === id && p.active) ?? null) : null
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
-  const [profile, setProfile] = useState<Profile | null>(isDemo ? demoProfiles[0] : null)
+  const [profile, setProfile] = useState<Profile | null>(restoreDemoProfile)
   const [loading, setLoading] = useState(!isDemo)
 
   useEffect(() => {
@@ -33,8 +40,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   useEffect(() => {
-    if (!supabase || !session) {
-      if (!isDemo) setProfile(null)
+    if (!supabase) return
+    if (!session) {
+      setProfile(null)
       return
     }
     setLoading(true)
@@ -61,10 +69,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     async signOut() {
       if (supabase) await supabase.auth.signOut()
+      sessionStorage.removeItem(SESSION_KEY)
+      setProfile(null)
     },
-    demoSwitch(id) {
-      const p = demoProfiles.find((x) => x.id === id)
-      if (isDemo && p) setProfile(p)
+    demoSignIn(mode, profileId) {
+      if (!isDemo) return
+      setMode(mode)
+      const p = loadDb(mode).profiles.find((x) => x.id === profileId && x.active)
+      if (!p) return
+      sessionStorage.setItem(SESSION_KEY, p.id)
+      setProfile(p)
     },
   }
 

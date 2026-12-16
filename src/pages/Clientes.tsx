@@ -27,11 +27,13 @@ export function Clientes() {
   const [newClient, setNewClient] = useState(false)
   const [params, setParams] = useSearchParams()
   // Atalho "+ Cliente" do topo abre o formulário (/clientes?novo=1).
+  // Busca global (/clientes?q=…&open=id) abre o cliente encontrado.
   useEffect(() => {
-    if (params.get('novo')) {
-      setNewClient(true)
-      setParams({}, { replace: true })
-    }
+    if (!params.size) return
+    if (params.get('novo')) setNewClient(true)
+    if (params.has('q')) setQ(params.get('q') ?? '')
+    if (params.get('open')) setOpen(params.get('open'))
+    setParams({}, { replace: true })
   }, [params, setParams])
   const [policyFor, setPolicyFor] = useState<Client | null>(null)
 

@@ -3,9 +3,9 @@ import { MONTHS } from '@/lib/format'
 
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: ReactNode; actions?: ReactNode }) {
   return (
-    <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
+    <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
       <div>
-        <h1 className="text-xl font-extrabold tracking-tight">{title}</h1>
+        <h1 className="text-lg font-extrabold tracking-tight">{title}</h1>
         {subtitle && <p className="mt-0.5 text-sm text-graphite">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
@@ -16,8 +16,8 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 /** Cartão com título à esquerda e nota discreta à direita (ex.: "últimos 7 dias"). */
 export function Panel({ title, hint, children, className = '' }: { title: ReactNode; hint?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={`card p-5 sm:px-6 ${className}`}>
-      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
+    <section className={`card p-4 sm:px-5 ${className}`}>
+      <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-base font-bold">{title}</h2>
         {hint && <span className="text-xs text-graphite">{hint}</span>}
       </div>
@@ -28,9 +28,9 @@ export function Panel({ title, hint, children, className = '' }: { title: ReactN
 
 export function Kpi({ label, value, hint, tone = 'text-navy' }: { label: string; value: ReactNode; hint?: ReactNode; tone?: string }) {
   return (
-    <div className="card px-5 py-4">
+    <div className="card px-4 py-3">
       <p className="text-sm text-graphite">{label}</p>
-      <p className={`mt-1 text-2xl font-extrabold ${tone}`}>{value}</p>
+      <p className={`mt-0.5 text-xl font-extrabold ${tone}`}>{value}</p>
       {hint && <p className="mt-0.5 text-xs text-graphite">{hint}</p>}
     </div>
   )
@@ -88,7 +88,7 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
   return (
     <div className="inline-flex rounded-2xl bg-soft-2 p-1">
       {options.map((o) => (
-        <button key={o.id} onClick={() => onChange(o.id)} className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-semibold transition ${value === o.id ? 'bg-white text-navy shadow-sm' : 'text-graphite'}`}>
+        <button type="button" key={o.id} onClick={() => onChange(o.id)} className={`flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-sm font-semibold transition ${value === o.id ? 'bg-white text-navy shadow-sm' : 'text-graphite'}`}>
           {o.label}
         </button>
       ))}

@@ -59,7 +59,7 @@ export function Sinistros() {
   }
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <PageHeader
         title="Sinistros"
         subtitle={(() => { const n = claims.filter((c) => c.status !== 'encerrado').length; return `${n} ${n === 1 ? 'processo' : 'processos'} em aberto` })()}
@@ -97,7 +97,7 @@ export function Sinistros() {
                 const cl = client(c.client_id)
                 const late = c.next_check_date! < today
                 return (
-                  <li key={c.id} className="flex flex-wrap items-center gap-3 py-3">
+                  <li key={c.id} className="flex flex-wrap items-center gap-3 py-2.5">
                     <DateChip iso={c.next_check_date!} tone={late ? 'text-danger' : 'text-warn'} />
                     <button className="min-w-0 flex-1 text-left" onClick={() => setOpenId(c.id)}>
                       <p className="truncate font-semibold">{c.process_number} · {cl?.name ?? '—'}</p>

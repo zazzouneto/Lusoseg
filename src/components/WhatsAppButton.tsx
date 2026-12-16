@@ -11,10 +11,10 @@ export function SupportWhatsAppButton() {
       rel="noreferrer"
       aria-label="Suporte Impact Force via WhatsApp"
       title="Suporte Impact Force"
-      className="fixed bottom-5 right-5 z-40 grid size-16 place-items-center rounded-full bg-white shadow-[0_8px_26px_rgba(0,0,0,.2)] transition hover:scale-105"
+      className="fixed bottom-[92px] right-5 z-40 grid size-12 place-items-center rounded-full bg-white shadow-[0_8px_26px_rgba(0,0,0,.2)] transition hover:scale-105 sm:right-7"
     >
-      <span className="grid size-12 place-items-center rounded-full bg-ok text-white">
-        <MessageCircle className="size-6" />
+      <span className="grid size-10 place-items-center rounded-full bg-ok text-white">
+        <MessageCircle className="size-5" />
       </span>
     </a>
   )

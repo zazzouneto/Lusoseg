@@ -157,8 +157,9 @@ src/
 * Listas: **avatar com iniciais**, **chip de data** (dia + mês), valores com sublinhado tracejado e **botões circulares** (WhatsApp, concluir).
 * Folha de Ponto com navegação por mês `‹ Mês Ano › Hoje`; Leads com controlo segmentado Quadro | Lista.
 * Valores em € sempre com `<Money v={…} />` (respeita o modo privado). Toasts em pílula escura no topo.
-* Faixa de demonstração em tom pêssego no topo quando em modo demo.
-* **Linco** (lince-ibérico) é a mascote: `public/linco.webp` (corpo inteiro) e `public/linco-avatar.webp`; componentes em `components/Linco.tsx`. Ecrã de boas-vindas uma vez por sessão (`sessionStorage`) com o resumo do dia; também no login.
+* Topo fixo e compacto com **busca global** de clientes e apólices (`components/GlobalSearch.tsx`, atalho `/`), que abre o cliente em `/clientes?open=<id>`.
+* Etiqueta "Demo" no topo quando em modo demo.
+* **Linco** (lince-ibérico) é a mascote: `public/linco.webp` (corpo inteiro) e `public/linco-avatar.webp`; componentes em `components/Linco.tsx`. **Linco flutuante** no canto inferior direito (`LincoAdvisor`): alertas e conselhos do dia com atalhos, dica do dia e ligação ao suporte; abre sozinho uma vez por sessão se houver alertas. O WhatsApp de suporte fica logo acima. Também no ecrã de login.
 
 ### Sinistros
 * `claims` (nº do processo único por mediadora, cliente, apólice, seguradora, estado `aberto`/`em_curso`/`encerrado`) + `claim_notes`.
@@ -173,10 +174,11 @@ src/
 * Sem `alert()`/`confirm()`: usar `useToast()` e `<Modal>`.
 * Textos da interface em **português europeu**; valores com `formatEUR`, datas `dd/mm/aaaa`.
 * NIF/NIPC: 9 dígitos (validado na BD e no formulário).
-* Sem variáveis `VITE_SUPABASE_*` a app arranca em **modo demo** com seletor de perfil para testar o RBAC.
+* Sem variáveis `VITE_SUPABASE_*` a app arranca em **modo demo**: ecrã de login com escolha **"Com dados de exemplo"** ou **"Começar do zero"** e do utilizador. Os dados ficam no `localStorage` do aparelho (`data/local.ts`), separados por modo, com opção de repor.
+* Novos membros da equipa: em Supabase via Edge Function `supabase/functions/invite-member` (convite por email; validar e fazer deploy antes de produção).
 
 ### Pendentes conhecidos (próximos passos)
-* Convite/criação de promotores pela Direção (Edge Function com service role → `auth.admin.inviteUserByEmail` + insert em `profiles`).
+* Testar e publicar a Edge Function `invite-member` num projeto Supabase real.
 * Ler `tenants.max_promoters` e branding white-label da BD (hoje o ecrã Equipa usa o valor do demo).
 * Edição/remoção de clientes e apólices; ligação lead → cliente ao confirmar.
 * Integrar os protótipos HTML de `prototypes/` quando forem adicionados (comparar UI).
