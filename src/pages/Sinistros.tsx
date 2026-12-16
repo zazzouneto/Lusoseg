@@ -1,3 +1,4 @@
+import { errMsg } from '@/lib/errors'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { BellRing, Clock, FileWarning, Plus, Send } from 'lucide-react'
@@ -54,7 +55,7 @@ export function Sinistros() {
       await snoozeClaim(c.id)
       toast(`Sem novidades. Volto a lembrar daqui a ${CLAIM_CHECK_DAYS} dias.`)
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Erro ao atualizar.', 'error')
+      toast(errMsg(e, 'Erro ao atualizar.'), 'error')
     }
   }
 
@@ -183,7 +184,7 @@ function ClaimModal({ id, onClose }: { id: string; onClose: () => void }) {
       setBody('')
       toast(`Nota guardada. Próximo aviso daqui a ${CLAIM_CHECK_DAYS} dias.`)
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Erro ao guardar nota.', 'error')
+      toast(errMsg(e, 'Erro ao guardar nota.'), 'error')
     }
   }
 
@@ -192,7 +193,7 @@ function ClaimModal({ id, onClose }: { id: string; onClose: () => void }) {
       await saveClaim({ id: c!.id, client_id: c!.client_id, process_number: c!.process_number, status })
       toast(`Estado: ${CLAIM_STATUS[status].label}`)
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Erro ao atualizar.', 'error')
+      toast(errMsg(e, 'Erro ao atualizar.'), 'error')
     }
   }
 
@@ -283,7 +284,7 @@ function NewClaimModal({ onClose, onCreated }: { onClose: () => void; onCreated:
       onCreated()
       onClose()
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Erro ao abrir sinistro.', 'error')
+      toast(errMsg(e, 'Erro ao abrir sinistro.'), 'error')
     }
   }
 

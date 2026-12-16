@@ -1,3 +1,4 @@
+import { errMsg } from '@/lib/errors'
 import { useMemo } from 'react'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Check } from 'lucide-react'
@@ -83,7 +84,7 @@ export function Dashboard() {
       await updateLead(id, { follow_up_date: null })
       toast(`Lembrete de ${name} concluído.`)
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Erro ao atualizar.', 'error')
+      toast(errMsg(e, 'Erro ao atualizar.'), 'error')
     }
   }
 

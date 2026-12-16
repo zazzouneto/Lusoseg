@@ -1,3 +1,4 @@
+import { errMsg } from '@/lib/errors'
 import { CalendarClock, Check } from 'lucide-react'
 import { useData, useLookups } from '@/data/store'
 import { useAuth } from '@/lib/auth'
@@ -22,7 +23,7 @@ export function Lembretes() {
       await updateLead(l.id, patch)
       toast(msg)
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Erro ao atualizar.', 'error')
+      toast(errMsg(e, 'Erro ao atualizar.'), 'error')
     }
   }
 

@@ -1,3 +1,4 @@
+import { errMsg } from '@/lib/errors'
 import { useCallback, useEffect, useState } from 'react'
 import { Building2, Check, Copy, KeyRound, LogOut, Mail, Plus, Trash2, Users, X } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
@@ -46,7 +47,7 @@ export function Plataforma() {
     try {
       setData(await getOverview())
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Erro ao carregar o painel.', 'error')
+      toast(errMsg(e, 'Erro ao carregar o painel.'), 'error')
     }
   }, [toast])
   useEffect(() => {
@@ -65,7 +66,7 @@ export function Plataforma() {
       setExpires('')
       await load()
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Erro ao gerar o código.', 'error')
+      toast(errMsg(e, 'Erro ao gerar o código.'), 'error')
     } finally {
       setBusy(false)
     }
@@ -250,7 +251,7 @@ export function Plataforma() {
                     setRevoking(null)
                     await load()
                   } catch (e) {
-                    toast(e instanceof Error ? e.message : 'Erro ao revogar.', 'error')
+                    toast(errMsg(e, 'Erro ao revogar.'), 'error')
                   }
                 }}
               >
@@ -281,7 +282,7 @@ export function Plataforma() {
                     setLimitOf(null)
                     await load()
                   } catch (e) {
-                    toast(e instanceof Error ? e.message : 'Erro ao atualizar.', 'error')
+                    toast(errMsg(e, 'Erro ao atualizar.'), 'error')
                   }
                 }}
               >

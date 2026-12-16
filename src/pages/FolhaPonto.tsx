@@ -1,3 +1,4 @@
+import { errMsg } from '@/lib/errors'
 import { useMemo, useState } from 'react'
 import { Modal } from '@/components/Modal'
 import { Check, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react'
@@ -41,7 +42,7 @@ export function FolhaPonto() {
       await setTimesheetStatus(clientId, period, next)
       toast(`Estado: ${TIMESHEET_STATUS[next].label}`)
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Erro ao atualizar.', 'error')
+      toast(errMsg(e, 'Erro ao atualizar.'), 'error')
     }
   }
 
@@ -122,7 +123,7 @@ export function FolhaPonto() {
                   await updateClient(removing!.id, { requires_timesheet: false })
                   toast(`${removing!.name} saiu da folha de ponto.`)
                 } catch (e) {
-                  toast(e instanceof Error ? e.message : 'Erro ao atualizar.', 'error')
+                  toast(errMsg(e, 'Erro ao atualizar.'), 'error')
                 }
                 setRemoving(null)
               }}
@@ -163,7 +164,7 @@ function AddTimesheetClient({ onClose }: { onClose: () => void }) {
       toast('Cliente adicionado à folha de ponto.')
       onClose()
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Erro ao guardar.', 'error')
+      toast(errMsg(e, 'Erro ao guardar.'), 'error')
     }
   }
 

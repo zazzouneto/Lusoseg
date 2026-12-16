@@ -1,3 +1,4 @@
+import { errMsg } from '@/lib/errors'
 import { useEffect, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { Clock, Copy, Plus, UserPlus, X } from 'lucide-react'
@@ -69,7 +70,7 @@ export function Equipa() {
                         await cancelInvite(m.id)
                         toast('Convite cancelado.')
                       } catch (e) {
-                        toast(e instanceof Error ? e.message : 'Erro ao cancelar.', 'error')
+                        toast(errMsg(e, 'Erro ao cancelar.'), 'error')
                       }
                     }}
                   >
@@ -108,7 +109,7 @@ export function Equipa() {
                     await setProfileActive(p.id, !p.active)
                     toast(p.active ? `${p.full_name} desativado.` : `${p.full_name} ativado.`)
                   } catch (e) {
-                    toast(e instanceof Error ? e.message : 'Erro ao atualizar.', 'error')
+                    toast(errMsg(e, 'Erro ao atualizar.'), 'error')
                   }
                 }}
               >
@@ -167,7 +168,7 @@ function AddMember({ onClose }: { onClose: () => void }) {
       toast(isDemo ? `${f.full_name.trim()} entrou na equipa.` : `Convite criado: ${f.full_name.trim()} cria a conta com ${f.email.trim()}.`)
       onClose()
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Erro ao adicionar.', 'error')
+      toast(errMsg(e, 'Erro ao adicionar.'), 'error')
     } finally {
       setBusy(false)
     }

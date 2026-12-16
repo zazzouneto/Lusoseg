@@ -1,3 +1,4 @@
+import { errMsg } from '@/lib/errors'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ChevronDown, Plus, Search } from 'lucide-react'
@@ -198,7 +199,7 @@ export function Clientes() {
             toast('Cliente criado.')
             setNewClient(false)
           } catch (e) {
-            toast(e instanceof Error ? e.message : 'Erro ao guardar cliente.', 'error')
+            toast(errMsg(e, 'Erro ao guardar cliente.'), 'error')
           }
         }}
       />
@@ -213,7 +214,7 @@ export function Clientes() {
             toast('Apólice adicionada.')
             setPolicyFor(null)
           } catch (e) {
-            toast(e instanceof Error ? e.message : 'Erro ao guardar apólice.', 'error')
+            toast(errMsg(e, 'Erro ao guardar apólice.'), 'error')
           }
         }}
       />

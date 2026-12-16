@@ -1,3 +1,4 @@
+import { errMsg } from '@/lib/errors'
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { Eye, EyeOff, KeyRound, LogIn, RotateCcw, UserPlus } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
@@ -57,7 +58,7 @@ export function Login() {
     try {
       await fn()
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Ocorreu um erro.', 'error')
+      toast(errMsg(e, 'Ocorreu um erro.'), 'error')
     } finally {
       setBusy(false)
     }
@@ -86,7 +87,7 @@ export function Login() {
       return
     }
     if (tab === 'entrar') {
-      void run(() => signIn(email, password).catch(() => Promise.reject(new Error('Email ou palavra-passe inválidos.'))))
+      void run(() => signIn(email, password))
       return
     }
     void run(async () => {

@@ -1,3 +1,4 @@
+import { errMsg } from '@/lib/errors'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { LayoutGrid, List, Plus } from 'lucide-react'
@@ -41,7 +42,7 @@ export function Leads() {
       await updateLead(lead.id, { stage })
       toast(`${lead.name} → ${stageOf(stage).label}`)
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Erro ao atualizar lead.', 'error')
+      toast(errMsg(e, 'Erro ao atualizar lead.'), 'error')
     }
   }
 
@@ -162,7 +163,7 @@ function LeadModal({ lead, onClose }: { lead: Partial<Lead>; onClose: () => void
       toast(lead.id ? 'Lead atualizada.' : 'Lead registada.')
       onClose()
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Erro ao guardar lead.', 'error')
+      toast(errMsg(e, 'Erro ao guardar lead.'), 'error')
     }
   }
 

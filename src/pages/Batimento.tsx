@@ -1,3 +1,4 @@
+import { errMsg } from '@/lib/errors'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { AlertTriangle, ArrowRight, CheckCircle2, ChevronLeft, ChevronRight, Download, FileSpreadsheet, RefreshCw, Settings2, TrendingDown, TrendingUp, Upload } from 'lucide-react'
 import { useData, useLookups } from '@/data/store'
@@ -99,7 +100,7 @@ export function Batimento() {
       setEditingMap(!(fits && complete))
       if (fits && complete) toast(`Mapa de colunas da ${insurerName(insurerId)} aplicado.`)
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Não foi possível ler o ficheiro.', 'error')
+      toast(errMsg(e, 'Não foi possível ler o ficheiro.'), 'error')
       reset()
     }
   }
@@ -111,7 +112,7 @@ export function Batimento() {
       setEditingMap(false)
       toast(`Mapa guardado: nos próximos meses a ${insurerName(insurerId)} é lida sozinha.`)
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Erro ao guardar o mapa.', 'error')
+      toast(errMsg(e, 'Erro ao guardar o mapa.'), 'error')
     }
   }
 
@@ -154,7 +155,7 @@ export function Batimento() {
       setConfirming(false)
       reset()
     } catch (e) {
-      toast(e instanceof Error ? e.message : 'Erro ao validar.', 'error')
+      toast(errMsg(e, 'Erro ao validar.'), 'error')
     } finally {
       setBusy(false)
     }
