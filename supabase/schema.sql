@@ -31,6 +31,10 @@ do $$ begin
   create type public.timesheet_status as enum ('pendente', 'em_andamento', 'realizada');
 exception when duplicate_object then null; end $$;
 
+do $$ begin
+  create type public.claim_status as enum ('aberto', 'em_curso', 'encerrado');
+exception when duplicate_object then null; end $$;
+
 -- -----------------------------------------------------------------------------
 -- 2. Tabelas
 -- -----------------------------------------------------------------------------
@@ -141,6 +145,39 @@ create table if not exists public.timesheet_confirmations (
   unique (client_id, period)
 );
 create index if not exists timesheets_tenant_period_idx on public.timesheet_confirmations (tenant_id, period);
+
+-- Sinistros: processo aberto na seguradora e acompanhado pela mediadora.
+-- next_check_date = aviso de 3 em 3 dias para a Direção verificar novidades (só visível na UI da Direção).
+create table if not exists public.claims (
+  id               uuid primary key default gen_random_uuid(),
+  tenant_id        uuid not null references public.tenants (id) on delete cascade,
+  client_id        uuid not null references public.clients (id) on delete cascade,
+  policy_id        uuid references public.policies (id) on delete set null,
+  insurer_id       uuid references public.insurers (id) on delete set null,
+  process_number   text not null,                    -- Nº do processo de sinistro
+  description      text,
+  status           public.claim_status not null default 'aberto',
+  opened_at        date not null default current_date,
+  last_update_at   timestamptz not null default now(),
+  next_check_date  date,                             -- null quando encerrado
+  closed_at        timestamptz,
+  created_by       uuid references public.profiles (id) on delete set null,
+  created_at       timestamptz not null default now(),
+  unique (tenant_id, process_number)
+);
+create index if not exists claims_client_idx on public.claims (client_id);
+create index if not exists claims_check_idx  on public.claims (tenant_id, next_check_date) where next_check_date is not null;
+
+-- Notas / observações da Direção sobre o sinistro (o promotor do cliente lê-as).
+create table if not exists public.claim_notes (
+  id          uuid primary key default gen_random_uuid(),
+  tenant_id   uuid not null references public.tenants (id) on delete cascade,
+  claim_id    uuid not null references public.claims (id) on delete cascade,
+  author_id   uuid references public.profiles (id) on delete set null,
+  body        text not null check (length(trim(body)) > 0),
+  created_at  timestamptz not null default now()
+);
+create index if not exists claim_notes_claim_idx on public.claim_notes (claim_id, created_at);
 
 -- -----------------------------------------------------------------------------
 -- 3. Funções auxiliares para RLS (security definer evita recursão nas políticas)
@@ -260,6 +297,52 @@ drop trigger if exists leads_stage on public.leads;
 create trigger leads_stage before insert or update on public.leads
   for each row execute function public.stamp_lead_stage();
 
+drop trigger if exists claims_owner on public.claims;
+create trigger claims_owner before insert or update on public.claims
+  for each row execute function public.enforce_tenant_and_owner();
+drop trigger if exists claim_notes_owner on public.claim_notes;
+create trigger claim_notes_owner before insert or update on public.claim_notes
+  for each row execute function public.enforce_tenant_and_owner();
+
+-- Sinistros: aviso a cada 3 dias enquanto não estiver encerrado.
+create or replace function public.schedule_claim()
+returns trigger language plpgsql as $$
+begin
+  if tg_op = 'INSERT' then
+    new.created_by := coalesce(new.created_by, auth.uid());
+    new.next_check_date := coalesce(new.next_check_date, new.opened_at + 3);
+  end if;
+  if new.status = 'encerrado' then
+    new.next_check_date := null;
+    new.closed_at := coalesce(new.closed_at, now());
+  elsif tg_op = 'UPDATE' and old.status = 'encerrado' then
+    new.closed_at := null;  -- reaberto
+    new.next_check_date := current_date + 3;
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists claims_schedule on public.claims;
+create trigger claims_schedule before insert or update on public.claims
+  for each row execute function public.schedule_claim();
+
+-- Nova nota → regista a atualização e volta a avisar daqui a 3 dias.
+create or replace function public.on_claim_note()
+returns trigger language plpgsql security definer set search_path = public as $$
+begin
+  new.author_id := coalesce(auth.uid(), new.author_id);
+  update public.claims
+     set last_update_at = now(),
+         status = case when status = 'aberto' then 'em_curso' else status end,
+         next_check_date = case when status = 'encerrado' then null else current_date + 3 end
+   where id = new.claim_id;
+  return new;
+end $$;
+
+drop trigger if exists claim_notes_touch on public.claim_notes;
+create trigger claim_notes_touch before insert on public.claim_notes
+  for each row execute function public.on_claim_note();
+
 -- Perfis: limite de promotores ativos por mediadora + proteção de campos sensíveis.
 create or replace function public.guard_profiles()
 returns trigger language plpgsql security definer set search_path = public as $$
@@ -313,6 +396,9 @@ alter table public.policies                enable row level security;
 alter table public.leads                   enable row level security;
 alter table public.timesheet_confirmations enable row level security;
 
+alter table public.claims                  enable row level security;
+alter table public.claim_notes             enable row level security;
+
 -- tenants: cada utilizador vê a própria mediadora; só a Impact Force (service role) altera.
 drop policy if exists tenants_select on public.tenants;
 create policy tenants_select on public.tenants for select to authenticated
@@ -363,13 +449,37 @@ create policy timesheets_rw on public.timesheet_confirmations for all to authent
   using (public.can_access_client(client_id))
   with check (public.can_access_client(client_id));
 
+-- sinistros: Direção e promotor do cliente veem/abrem/editam; só a Direção apaga.
+drop policy if exists claims_select on public.claims;
+create policy claims_select on public.claims for select to authenticated
+  using (public.can_access_client(client_id));
+drop policy if exists claims_insert on public.claims;
+create policy claims_insert on public.claims for insert to authenticated
+  with check (public.can_access_client(client_id));
+drop policy if exists claims_update on public.claims;
+create policy claims_update on public.claims for update to authenticated
+  using (public.can_access_client(client_id))
+  with check (public.can_access_client(client_id));
+drop policy if exists claims_admin_delete on public.claims;
+create policy claims_admin_delete on public.claims for delete to authenticated
+  using (public.is_admin() and tenant_id = public.current_tenant_id());
+
+-- notas do sinistro: o promotor lê as do seu cliente; só a Direção escreve/apaga.
+drop policy if exists claim_notes_select on public.claim_notes;
+create policy claim_notes_select on public.claim_notes for select to authenticated
+  using (exists (select 1 from public.claims c where c.id = claim_id and public.can_access_client(c.client_id)));
+drop policy if exists claim_notes_admin_write on public.claim_notes;
+create policy claim_notes_admin_write on public.claim_notes for all to authenticated
+  using (public.is_admin() and tenant_id = public.current_tenant_id())
+  with check (public.is_admin() and exists (select 1 from public.claims c where c.id = claim_id and c.tenant_id = public.current_tenant_id()));
+
 -- -----------------------------------------------------------------------------
 -- 6. Realtime (sincronização Desktop ↔ App Móvel). RLS aplica-se também aqui.
 -- -----------------------------------------------------------------------------
 do $$
 declare t text;
 begin
-  foreach t in array array['clients', 'policies', 'leads', 'timesheet_confirmations', 'profiles'] loop
+  foreach t in array array['clients', 'policies', 'leads', 'timesheet_confirmations', 'profiles', 'claims', 'claim_notes'] loop
     begin
       execute format('alter publication supabase_realtime add table public.%I', t);
     exception when duplicate_object then null;

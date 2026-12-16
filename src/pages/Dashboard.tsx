@@ -10,14 +10,17 @@ import { LEAD_STAGES } from '@/lib/types'
 import { Avatar, DateChip, Empty, Kpi, Panel, ProgressBar } from '@/components/ui'
 import { useToast } from '@/components/Toast'
 import { WhatsAppAction } from '@/components/WhatsAppButton'
+import { claimsToCheck, sinceText } from './Sinistros'
+import { Link } from 'react-router-dom'
+import { BellRing } from 'lucide-react'
 
 // Séries de ramos derivadas da identidade (navy → accent → neutros).
 const SERIES = ['#232B54', '#3B5199', '#6F84C4', '#A9B7E0', '#525C6E', '#94A3B8', '#D97706']
 
 export function Dashboard() {
   const { profile } = useAuth()
-  const { clients, policies, leads, timesheets, profiles, updateLead } = useData()
-  const { insurerName, promoterName } = useLookups()
+  const { clients, policies, leads, timesheets, profiles, claims, updateLead } = useData()
+  const { insurerName, promoterName, client } = useLookups()
   const toast = useToast()
   const period = currentPeriod()
   const month = Number(todayISO().slice(5, 7))
@@ -116,6 +119,25 @@ export function Dashboard() {
           </ul>
         )}
       </Panel>
+
+      {isAdmin && claimsToCheck(claims).length > 0 && (
+        <Panel title={<span className="flex items-center gap-2"><BellRing className="size-4 text-warn" /> Sinistros para verificar</span>} hint="aviso de 3 em 3 dias">
+          <ul className="divide-y divide-line">
+            {claimsToCheck(claims).map((c) => (
+              <li key={c.id}>
+                <Link to={`/sinistros?id=${c.id}`} className="flex items-center gap-3 py-3">
+                  <DateChip iso={c.next_check_date!} tone="text-warn" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold">{c.process_number} · {client(c.client_id)?.name ?? '—'}</p>
+                    <p className="truncate text-sm text-graphite">{insurerName(c.insurer_id)} · última atualização {sinceText(c.last_update_at)}</p>
+                  </div>
+                  <span className="btn-ghost px-3 py-1.5">Ver</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      )}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         <Kpi label="Folhas de ponto" value={`${k.tsPct}%`} hint={`${k.tsDone} de ${k.tsTotal} confirmadas este mês`} tone={k.tsPct === 100 ? 'text-ok' : 'text-warn'} />

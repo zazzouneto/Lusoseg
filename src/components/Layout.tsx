@@ -8,6 +8,7 @@ import { bucketReminders } from '@/lib/reminders'
 import { useData } from '@/data/store'
 import { demoProfiles } from '@/data/demo'
 import { SupportWhatsAppButton } from './WhatsAppButton'
+import { WelcomeScreen } from './Linco'
 
 const NAV = [
   { to: '/', label: 'Visão geral', end: true },
@@ -15,6 +16,7 @@ const NAV = [
   { to: '/leads', label: 'Leads' },
   { to: '/lembretes', label: 'Lembretes' },
   { to: '/folha-ponto', label: 'Folha de Ponto' },
+  { to: '/sinistros', label: 'Sinistros' },
   { to: '/equipa', label: 'Equipa', adminOnly: true },
   { to: '/batimento', label: 'Batimento', adminOnly: true, roadmap: true },
 ]
@@ -140,6 +142,7 @@ export function Layout() {
       </div>
 
       <SupportWhatsAppButton />
+      <WelcomeScreen />
     </div>
   )
 }

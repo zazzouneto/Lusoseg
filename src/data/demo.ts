@@ -1,4 +1,4 @@
-import type { Client, Insurer, Lead, Policy, Profile, Tenant, TimesheetConfirmation } from '@/lib/types'
+import type { Claim, ClaimNote, Client, Insurer, Lead, Policy, Profile, Tenant, TimesheetConfirmation } from '@/lib/types'
 import { addDays, currentPeriod, todayISO } from '@/lib/format'
 
 // Dados fictícios para o MODO DEMO (sem Supabase configurado). Nomes e NIFs inventados.
@@ -56,4 +56,19 @@ const period = currentPeriod()
 export const demoTimesheets: TimesheetConfirmation[] = [
   { id: 'ts1', client_id: 'c1', period, status: 'realizada', confirmed_at: new Date().toISOString(), confirmed_by: 'u-ana' },
   { id: 'ts2', client_id: 'c3', period, status: 'em_andamento', confirmed_at: null, confirmed_by: null },
+]
+
+const ago = (days: number) => new Date(Date.now() - days * 86400000).toISOString()
+export const demoClaims: Claim[] = [
+  { id: 'sn1', client_id: 'c2', policy_id: 'p3', insurer_id: 'i2', process_number: 'SIN-2026-04412', description: 'Colisão traseira na A25, sem feridos.', status: 'em_curso', opened_at: addDays(t, -9), last_update_at: ago(4), next_check_date: addDays(t, -1), closed_at: null },
+  { id: 'sn2', client_id: 'c3', policy_id: 'p4', insurer_id: 'i4', process_number: 'AT-SIN-88120', description: 'Acidente de trabalho em obra — entorse.', status: 'aberto', opened_at: addDays(t, -3), last_update_at: ago(3), next_check_date: t, closed_at: null },
+  { id: 'sn3', client_id: 'c6', policy_id: 'p10', insurer_id: 'i2', process_number: 'FR-SIN-30077', description: 'Quebra de vidro em viatura da frota.', status: 'em_curso', opened_at: addDays(t, -6), last_update_at: ago(1), next_check_date: addDays(t, 2), closed_at: null },
+  { id: 'sn4', client_id: 'c1', policy_id: 'p2', insurer_id: 'i3', process_number: 'MR-SIN-11002', description: 'Infiltração na loja.', status: 'encerrado', opened_at: addDays(t, -40), last_update_at: ago(12), next_check_date: null, closed_at: ago(12) },
+]
+
+export const demoClaimNotes: ClaimNote[] = [
+  { id: 'cn1', claim_id: 'sn1', author_id: 'u-admin', body: 'Participação enviada à Zurich. Aguarda marcação de peritagem.', created_at: ago(8) },
+  { id: 'cn2', claim_id: 'sn1', author_id: 'u-admin', body: 'Peritagem feita. Oficina aguarda autorização de reparação.', created_at: ago(4) },
+  { id: 'cn3', claim_id: 'sn3', author_id: 'u-admin', body: 'Seguradora aprovou a substituição. Cliente pode marcar na Glassdrive.', created_at: ago(1) },
+  { id: 'cn4', claim_id: 'sn4', author_id: 'u-admin', body: 'Indemnização paga. Processo encerrado.', created_at: ago(12) },
 ]

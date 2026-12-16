@@ -96,3 +96,36 @@ export const TIMESHEET_STATUS: Record<TimesheetStatus, { label: string; tone: st
 }
 
 export const LINES = ['Automóvel', 'Saúde', 'Acidentes de Trabalho', 'Multirriscos Habitação', 'Multirriscos Empresa', 'Vida', 'Responsabilidade Civil']
+
+export type ClaimStatus = 'aberto' | 'em_curso' | 'encerrado'
+
+export interface Claim {
+  id: string
+  client_id: string
+  policy_id: string | null
+  insurer_id: string | null
+  process_number: string
+  description: string | null
+  status: ClaimStatus
+  opened_at: string // YYYY-MM-DD
+  last_update_at: string
+  next_check_date: string | null // aviso de 3 em 3 dias (só Direção)
+  closed_at: string | null
+}
+
+export interface ClaimNote {
+  id: string
+  claim_id: string
+  author_id: string | null
+  body: string
+  created_at: string
+}
+
+export const CLAIM_STATUS: Record<ClaimStatus, { label: string; tone: string }> = {
+  aberto: { label: 'Aberto', tone: 'bg-amber-50 text-warn' },
+  em_curso: { label: 'Em curso', tone: 'bg-soft-2 text-accent' },
+  encerrado: { label: 'Encerrado', tone: 'bg-emerald-50 text-ok' },
+}
+
+/** Intervalo do aviso de acompanhamento de sinistros (dias). */
+export const CLAIM_CHECK_DAYS = 3

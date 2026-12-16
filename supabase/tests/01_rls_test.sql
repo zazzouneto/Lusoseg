@@ -20,6 +20,10 @@ insert into clients (id, tenant_id, promoter_id, name) select '10000000-0000-000
 insert into policies (tenant_id, client_id, policy_number, line, renewal_month, annual_premium) select tenant_id, id, 'AP-'||name, 'Auto', 1, 100 from clients;
 insert into leads (tenant_id, promoter_id, name, stage, follow_up_date) select tenant_id, promoter_id, 'Lead '||name, 'novo', current_date from clients;
 
+insert into claims (id, tenant_id, client_id, process_number, opened_at) select '20000000-0000-0000-0000-000000000001', tenant_id, id, 'SIN-001', current_date - 1 from clients where name='Cliente P1';
+insert into claims (id, tenant_id, client_id, process_number) select '20000000-0000-0000-0000-000000000002', tenant_id, id, 'SIN-002' from clients where name='Cliente P2';
+do $$ begin assert (select next_check_date from claims where process_number='SIN-001') = current_date + 2, 'aviso 3 dias apos abertura'; raise notice 'OK aviso inicial do sinistro'; end $$;
+
 set role authenticated;
 -- Promotor 1
 set request.jwt.claim.sub = 'b0000000-0000-0000-0000-000000000001';
@@ -54,6 +58,14 @@ do $$ begin
   raise notice 'OK carimbo folha de ponto'; end $$;
 update timesheet_confirmations set status='pendente';
 do $$ begin assert (select confirmed_at from timesheet_confirmations) is null; end $$;
+-- sinistros: P1 vê só o seu e não pode escrever notas
+do $$ begin assert (select count(*) from claims) = 1, 'P1 ve 1 sinistro'; raise notice 'OK isolamento sinistros'; end $$;
+do $$ begin
+  insert into claim_notes (claim_id, body) values ('20000000-0000-0000-0000-000000000001', 'nota do promotor');
+  raise exception 'FAIL promotor escreveu nota';
+exception when insufficient_privilege then raise notice 'OK promotor não escreve notas'; end $$;
+-- P1 pode abrir sinistro para o seu cliente
+insert into claims (client_id, process_number) values ('10000000-0000-0000-0000-000000000001', 'SIN-003');
 -- lead final stage clears follow-up
 update leads set stage='confirmado';
 do $$ begin assert (select follow_up_date from leads limit 1) is null and (select confirmed_at from leads limit 1) is not null; raise notice 'OK etapa final'; end $$;
@@ -66,8 +78,20 @@ do $$ begin
   assert not exists (select 1 from clients where name='hack');
   raise notice 'OK admin vê toda a mediadora e só ela';
 end $$;
+-- admin escreve nota → reagenda +3 dias e passa a em_curso
+insert into claim_notes (claim_id, body) values ('20000000-0000-0000-0000-000000000001', 'Peritagem marcada');
+do $$ begin
+  assert (select next_check_date from claims where process_number='SIN-001') = current_date + 3;
+  assert (select status from claims where process_number='SIN-001') = 'em_curso';
+  assert (select author_id from claim_notes limit 1) = 'a0000000-0000-0000-0000-000000000001';
+  raise notice 'OK nota da Direção reagenda aviso'; end $$;
+update claims set status='encerrado' where process_number='SIN-001';
+do $$ begin assert (select next_check_date from claims where process_number='SIN-001') is null; raise notice 'OK sinistro encerrado sem aviso'; end $$;
 update profiles set active=false where id='b0000000-0000-0000-0000-000000000002';
 -- deactivated promoter loses access
 set request.jwt.claim.sub = 'b0000000-0000-0000-0000-000000000002';
 do $$ begin assert (select count(*) from clients) = 0, 'inativo nao ve nada'; raise notice 'OK promotor inativo sem acesso'; end $$;
+-- P1 lê a nota da Direção no seu sinistro
+set request.jwt.claim.sub = 'b0000000-0000-0000-0000-000000000001';
+do $$ begin assert (select count(*) from claim_notes) = 1, 'P1 le a nota da direcao'; raise notice 'OK promotor lê observações'; end $$;
 reset role;

@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { isDemo, supabase } from '@/lib/supabase'
-import type { Client, Insurer, Lead, Policy, Profile, TimesheetConfirmation, TimesheetStatus } from '@/lib/types'
+import { CLAIM_CHECK_DAYS, type Claim, type ClaimNote, type Client, type Insurer, type Lead, type Policy, type Profile, type TimesheetConfirmation, type TimesheetStatus } from '@/lib/types'
+import { addDays, todayISO } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
 import * as demo from './demo'
 
@@ -17,6 +18,8 @@ interface DataState {
   policies: Policy[]
   leads: Lead[]
   timesheets: TimesheetConfirmation[]
+  claims: Claim[]
+  claimNotes: ClaimNote[]
 }
 
 interface DataApi extends DataState {
@@ -26,12 +29,17 @@ interface DataApi extends DataState {
   savePolicy: (policy: Omit<Policy, 'id' | 'active'>) => Promise<void>
   setTimesheetStatus: (clientId: string, period: string, status: TimesheetStatus) => Promise<void>
   setProfileActive: (id: string, active: boolean) => Promise<void>
+  saveClaim: (claim: Partial<Claim> & { client_id: string; process_number: string }) => Promise<void>
+  /** Só a Direção (RLS). Reagenda o aviso para daqui a 3 dias. */
+  addClaimNote: (claimId: string, body: string) => Promise<void>
+  /** Direção: "sem novidades" — volta a avisar daqui a 3 dias. */
+  snoozeClaim: (claimId: string) => Promise<void>
   reload: () => Promise<void>
 }
 
 const DataContext = createContext<DataApi | null>(null)
 
-const empty: DataState = { loading: true, profiles: [], insurers: [], clients: [], policies: [], leads: [], timesheets: [] }
+const empty: DataState = { loading: true, profiles: [], insurers: [], clients: [], policies: [], leads: [], timesheets: [], claims: [], claimNotes: [] }
 
 const uid = () => crypto.randomUUID()
 
@@ -47,6 +55,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
     policies: demo.demoPolicies,
     leads: demo.demoLeads,
     timesheets: demo.demoTimesheets,
+    claims: demo.demoClaims,
+    claimNotes: demo.demoClaimNotes,
   }))
 
   const load = useCallback(async () => {
@@ -64,18 +74,22 @@ export function DataProvider({ children }: { children: ReactNode }) {
         policies: demoDb.policies.filter((p) => ids.has(p.client_id)),
         leads: mine ? demoDb.leads : demoDb.leads.filter((l) => l.promoter_id === profile.id),
         timesheets: demoDb.timesheets.filter((t) => ids.has(t.client_id)),
+        claims: demoDb.claims.filter((c) => ids.has(c.client_id)),
+        claimNotes: demoDb.claimNotes.filter((n) => demoDb.claims.some((c) => c.id === n.claim_id && ids.has(c.client_id))),
       })
       return
     }
-    const [profiles, insurers, clients, policies, leads, timesheets] = await Promise.all([
+    const [profiles, insurers, clients, policies, leads, timesheets, claims, claimNotes] = await Promise.all([
       supabase.from('profiles').select('*').order('full_name'),
       supabase.from('insurers').select('id,name').order('name'),
       supabase.from('clients').select('*').order('name'),
       supabase.from('policies').select('*'),
       supabase.from('leads').select('*').order('created_at', { ascending: false }),
       supabase.from('timesheet_confirmations').select('*'),
+      supabase.from('claims').select('*').order('opened_at', { ascending: false }),
+      supabase.from('claim_notes').select('*').order('created_at'),
     ])
-    const err = [profiles, insurers, clients, policies, leads, timesheets].find((r) => r.error)?.error
+    const err = [profiles, insurers, clients, policies, leads, timesheets, claims, claimNotes].find((r) => r.error)?.error
     if (err) throw err
     setState({
       loading: false,
@@ -85,6 +99,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
       policies: (policies.data ?? []).map((p) => ({ ...p, annual_premium: Number(p.annual_premium) })),
       leads: (leads.data ?? []).map((l) => ({ ...l, estimated_premium: Number(l.estimated_premium) })),
       timesheets: timesheets.data ?? [],
+      claims: claims.data ?? [],
+      claimNotes: claimNotes.data ?? [],
     })
   }, [profile, demoDb])
 
@@ -197,6 +213,61 @@ export function DataProvider({ children }: { children: ReactNode }) {
         }
         // confirmed_at / confirmed_by são gravados pelo trigger na base de dados.
         ensureOk(await sb.from('timesheet_confirmations').upsert({ client_id: clientId, period, status }, { onConflict: 'client_id,period' }))
+        await load()
+      },
+
+      async saveClaim(claim) {
+        if (!sb) {
+          setDemoDb((db) => {
+            const exists = claim.id && db.claims.some((c) => c.id === claim.id)
+            if (exists) {
+              const claims = db.claims.map((c) => {
+                if (c.id !== claim.id) return c
+                const next = { ...c, ...claim }
+                if (next.status === 'encerrado') return { ...next, next_check_date: null, closed_at: c.closed_at ?? new Date().toISOString() }
+                if (c.status === 'encerrado') return { ...next, closed_at: null, next_check_date: addDays(todayISO(), CLAIM_CHECK_DAYS) }
+                return next
+              })
+              return { ...db, claims }
+            }
+            const opened = claim.opened_at ?? todayISO()
+            const row: Claim = {
+              id: uid(), policy_id: null, insurer_id: null, description: null, status: 'aberto', opened_at: opened,
+              last_update_at: new Date().toISOString(), next_check_date: addDays(opened, CLAIM_CHECK_DAYS), closed_at: null, ...claim,
+            }
+            return { ...db, claims: [row, ...db.claims] }
+          })
+          return
+        }
+        ensureOk(await sb.from('claims').upsert(claim))
+        await load()
+      },
+
+      async addClaimNote(claimId, body) {
+        if (!sb) {
+          if (profile?.role !== 'admin') throw new Error('Só a Direção pode escrever notas.')
+          setDemoDb((db) => ({
+            ...db,
+            claimNotes: [...db.claimNotes, { id: uid(), claim_id: claimId, author_id: profile.id, body, created_at: new Date().toISOString() }],
+            claims: db.claims.map((c) =>
+              c.id === claimId
+                ? { ...c, last_update_at: new Date().toISOString(), status: c.status === 'aberto' ? 'em_curso' : c.status, next_check_date: c.status === 'encerrado' ? null : addDays(todayISO(), CLAIM_CHECK_DAYS) }
+                : c,
+            ),
+          }))
+          return
+        }
+        ensureOk(await sb.from('claim_notes').insert({ claim_id: claimId, body }))
+        await load()
+      },
+
+      async snoozeClaim(claimId) {
+        const next_check_date = addDays(todayISO(), CLAIM_CHECK_DAYS)
+        if (!sb) {
+          setDemoDb((db) => ({ ...db, claims: db.claims.map((c) => (c.id === claimId ? { ...c, next_check_date } : c)) }))
+          return
+        }
+        ensureOk(await sb.from('claims').update({ next_check_date }).eq('id', claimId))
         await load()
       },
 

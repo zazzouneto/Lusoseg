@@ -10,6 +10,7 @@ import { Lembretes } from '@/pages/Lembretes'
 import { FolhaPonto } from '@/pages/FolhaPonto'
 import { Equipa } from '@/pages/Equipa'
 import { Batimento } from '@/pages/Batimento'
+import { Sinistros } from '@/pages/Sinistros'
 
 export function App() {
   const { profile, loading } = useAuth()
@@ -29,6 +30,7 @@ export function App() {
           <Route path="leads" element={<Leads />} />
           <Route path="lembretes" element={<Lembretes />} />
           <Route path="folha-ponto" element={<FolhaPonto />} />
+          <Route path="sinistros" element={<Sinistros />} />
           {/* Rotas da Direção. A proteção real é o RLS; isto é apenas UX. */}
           {isAdmin && <Route path="equipa" element={<Equipa />} />}
           {isAdmin && <Route path="batimento" element={<Batimento />} />}

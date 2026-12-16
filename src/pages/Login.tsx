@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from 'react'
 import { useAuth } from '@/lib/auth'
 import { useToast } from '@/components/Toast'
-import { Logo, Wordmark } from '@/components/Layout'
+import { Wordmark } from '@/components/Layout'
+import { LincoFull } from '@/components/Linco'
 import { SupportWhatsAppButton } from '@/components/WhatsAppButton'
 
 export function Login() {
@@ -29,7 +30,7 @@ export function Login() {
     <div className="flex min-h-full items-center justify-center bg-soft p-4">
       <form onSubmit={submit} className="card w-full max-w-sm space-y-4 rounded-[22px] p-8">
         <div className="flex flex-col items-center text-center">
-          <Logo size="size-20" />
+          <LincoFull className="h-48 rounded-2xl" />
           <Wordmark className="mt-4 text-3xl" />
           <p className="mt-1 text-sm text-graphite">CRM para Mediadoras de Seguros</p>
         </div>

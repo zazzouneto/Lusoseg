@@ -51,7 +51,7 @@ psql -d lusotest -f supabase/schema.sql
 psql -d lusotest -f supabase/tests/01_rls_test.sql        # deve terminar só com NOTICE "OK ..."
 ```
 
-Cobre: isolamento entre promotores e entre mediadoras, `promoter_id` forçado, apólices em clientes alheios, auto-promoção a admin, limite de promotores, carimbo da folha de ponto, etapas finais das leads e promotor desativado.
+Cobre: isolamento entre promotores e entre mediadoras, sinistros (aviso de 3 dias, notas só da Direção), `promoter_id` forçado, apólices em clientes alheios, auto-promoção a admin, limite de promotores, carimbo da folha de ponto, etapas finais das leads e promotor desativado.
 
 ## Deploy
 

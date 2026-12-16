@@ -147,7 +147,7 @@ src/
 ├── data/store.tsx          # camada de dados única (Supabase + Realtime ou MODO DEMO)
 ├── data/demo.ts            # dados fictícios do modo demo
 ├── components/             # Layout (topo + faixa de destaque), Modal, Toast, WhatsApp, ui (Panel, Kpi, Avatar, DateChip, ProgressBar, Segmented)
-└── pages/                  # Dashboard, Clientes, Leads, Lembretes, FolhaPonto, Equipa, Batimento (Fase 2)
+└── pages/                  # Dashboard, Clientes, Leads, Lembretes, FolhaPonto, Sinistros, Equipa, Batimento (Fase 2)
 ```
 
 ### Linguagem visual (família Impact Force: Vitapulse / Zazzou's Finance)
@@ -158,6 +158,12 @@ src/
 * Folha de Ponto com navegação por mês `‹ Mês Ano › Hoje`; Leads com controlo segmentado Quadro | Lista.
 * Valores em € sempre com `<Money v={…} />` (respeita o modo privado). Toasts em pílula escura no topo.
 * Faixa de demonstração em tom pêssego no topo quando em modo demo.
+* **Linco** (lince-ibérico) é a mascote: `public/linco.webp` (corpo inteiro) e `public/linco-avatar.webp`; componentes em `components/Linco.tsx`. Ecrã de boas-vindas uma vez por sessão (`sessionStorage`) com o resumo do dia; também no login.
+
+### Sinistros
+* `claims` (nº do processo único por mediadora, cliente, apólice, seguradora, estado `aberto`/`em_curso`/`encerrado`) + `claim_notes`.
+* **Aviso de 3 em 3 dias só para a Direção** (`next_check_date`): definido ao abrir (abertura + 3), reposto a hoje + 3 a cada nota ou "Sem novidades", limpo ao encerrar. Os promotores não veem o aviso.
+* Notas: só a Direção escreve (RLS); o promotor do cliente lê-as como "Observações da Direção". Promotor e Direção podem abrir sinistros.
 
 ### Regras
 * **Segurança = RLS.** Esconder rotas no frontend é só UX; qualquer regra de acesso nova tem de existir em `supabase/schema.sql` e ser coberta em `supabase/tests/01_rls_test.sql`.
