@@ -14,6 +14,8 @@ interface AuthApi {
   signUp: (email: string, password: string) => Promise<boolean>
   /** Conta autenticada mas sem mediadora: falta ativar um código ou ter convite. */
   needsSetup: boolean
+  /** Dono da plataforma (Impact Force): vê o painel de códigos. Na demo, a Direção faz este papel. */
+  isPlatformAdmin: boolean
   /** Ativa a mediadora com o código comprado; quem ativa fica como Direção. */
   activate: (code: string, fullName: string) => Promise<void>
   /** Modo demo: entrar como um perfil da base local (exemplo ou zerada). */
@@ -36,6 +38,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<Profile | null>(restoreDemoProfile)
   const [loading, setLoading] = useState(!isDemo)
   const [needsSetup, setNeedsSetup] = useState(false)
+  const [platformAdmin, setPlatformAdmin] = useState(false)
   const [version, setVersion] = useState(0)
 
   useEffect(() => {
@@ -55,11 +58,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!session) {
       setProfile(null)
       setNeedsSetup(false)
+      setPlatformAdmin(false)
       return
     }
     let cancelled = false
     setLoading(true)
     ;(async () => {
+      const owner = await sb.rpc('is_platform_admin')
       const read = () => sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle()
       let { data } = await read()
       if (!data) {
@@ -71,6 +76,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Perfil desativado → sem acesso.
       setProfile(data && data.active ? (data as Profile) : null)
       setNeedsSetup(!data)
+      setPlatformAdmin(!owner.error && owner.data === true)
       setLoading(false)
     })()
     return () => {
@@ -83,6 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     profile,
     loading,
     needsSetup,
+    isPlatformAdmin: isDemo ? profile?.role === 'admin' : platformAdmin,
     async signUp(email, password) {
       if (!supabase) return false
       const { data, error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + import.meta.env.BASE_URL } })

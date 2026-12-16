@@ -11,13 +11,16 @@ import { FolhaPonto } from '@/pages/FolhaPonto'
 import { Equipa } from '@/pages/Equipa'
 import { Batimento } from '@/pages/Batimento'
 import { Sinistros } from '@/pages/Sinistros'
+import { Plataforma, PlataformaStandalone } from '@/pages/Plataforma'
 
 export function App() {
-  const { profile, loading } = useAuth()
+  const { profile, loading, session, isPlatformAdmin } = useAuth()
 
   if (loading) {
     return <div className="flex h-full items-center justify-center font-brand text-2xl font-bold text-navy">Lusoseg</div>
   }
+  // Dono da plataforma sem mediadora própria: só o painel Impact Force.
+  if (!profile && session && isPlatformAdmin) return <PlataformaStandalone />
   if (!profile) return <Login />
 
   const isAdmin = profile.role === 'admin'
@@ -34,6 +37,8 @@ export function App() {
           {/* Rotas da Direção. A proteção real é o RLS; isto é apenas UX. */}
           {isAdmin && <Route path="equipa" element={<Equipa />} />}
           {isAdmin && <Route path="batimento" element={<Batimento />} />}
+          {/* Painel Impact Force: só o dono da plataforma (protegido também na BD). */}
+          {isPlatformAdmin && <Route path="impact-force" element={<Plataforma />} />}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

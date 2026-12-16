@@ -127,6 +127,11 @@ do $$ begin
   perform public.accept_invite();
   raise exception 'FAIL convite inexistente aceite';
 exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'OK sem convite ainda'; end $$;
+-- Luiz não pode ativar como Direção com o email reservado para o convite dele
+do $$ begin
+  perform public.redeem_activation_code(current_setting('test.code'), 'Luiz');
+  raise exception 'FAIL Direção com email de membro';
+exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'OK email do membro reservado: %', sqlerrm; end $$;
 -- Dono ativa
 set request.jwt.claim.sub = 'd0000000-0000-0000-0000-000000000001';
 select public.redeem_activation_code(lower(current_setting('test.code')), 'Ana Dona');
@@ -224,3 +229,73 @@ exception when insufficient_privilege then raise notice 'OK promotor não valida
 set request.jwt.claim.sub = 'd0000000-0000-0000-0000-000000000001';
 do $$ begin assert (select count(*) from insurer_uploads) = 0; raise notice 'OK batimento isolado por mediadora'; end $$;
 reset role;
+
+-- ===================== Painel Impact Force (dono da plataforma) =====================
+insert into auth.users values ('e0000000-0000-0000-0000-000000000001', 'dono@impactforce.pt');
+insert into platform_admins (user_id) values ('e0000000-0000-0000-0000-000000000001');
+select set_config('test.segurgal', (select id::text from tenants where slug = 'segurgal'), false);
+select set_config('test.nova', (select tenant_id::text from pending_members where email = 'rui@nova.pt'), false);
+set role authenticated;
+-- Direção de uma mediadora não entra no painel
+set request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000001';
+do $$ begin assert not public.is_platform_admin(); raise notice 'OK Direção não é dona da plataforma'; end $$;
+do $$ begin
+  perform public.platform_overview();
+  raise exception 'FAIL Direção viu o painel';
+exception when insufficient_privilege then raise notice 'OK Direção não vê o painel'; end $$;
+do $$ begin
+  perform public.platform_generate_code('{"tenant_name":"X","slug":"xx"}'::jsonb);
+  raise exception 'FAIL Direção gerou código';
+exception when insufficient_privilege then raise notice 'OK Direção não gera códigos'; end $$;
+do $$ begin
+  perform count(*) from platform_admins;
+  raise exception 'FAIL platform_admins legível';
+exception when insufficient_privilege then raise notice 'OK lista de donos inacessível'; end $$;
+do $$ begin
+  insert into platform_admins (user_id) values ('a0000000-0000-0000-0000-000000000001');
+  raise exception 'FAIL auto-promoção a dono';
+exception when insufficient_privilege then raise notice 'OK ninguém se torna dono pela app'; end $$;
+-- Dono
+set request.jwt.claim.sub = 'e0000000-0000-0000-0000-000000000001';
+do $$ declare c text; begin
+  assert public.is_platform_admin();
+  c := public.platform_generate_code('{"tenant_name":"Mediadora Beira, Lda","slug":"Beira-Seguros","max_promoters":5,"members":[{"full_name":"Ana","email":"ana@beira.pt"}]}'::jsonb);
+  assert c ~ '^LSG-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$';
+  perform set_config('test.code2', c, false);
+  raise notice 'OK dono gera código %', c;
+end $$;
+do $$ begin
+  perform public.platform_generate_code('{"tenant_name":"Outra","slug":"beira-seguros"}'::jsonb);
+  raise exception 'FAIL slug duplicado';
+exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'OK identificador único: %', sqlerrm; end $$;
+do $$ begin
+  perform public.platform_generate_code('{"tenant_name":"Outra","slug":"segurgal"}'::jsonb);
+  raise exception 'FAIL slug de mediadora existente';
+exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'OK não repete mediadora existente'; end $$;
+do $$ begin
+  perform public.platform_generate_code('{"tenant_name":"Outra","slug":"ok-slug","members":[{"full_name":"Z","email":"mau"}]}'::jsonb);
+  raise exception 'FAIL email inválido';
+exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'OK valida emails dos membros'; end $$;
+do $$ declare o jsonb; begin
+  o := public.platform_overview();
+  assert jsonb_array_length(o->'codes') >= 2, 'códigos';
+  assert jsonb_array_length(o->'tenants') >= 3, 'mediadoras';
+  assert (select (t->>'promoters')::int from jsonb_array_elements(o->'tenants') t where t->>'slug' = 'segurgal') >= 1, 'contagem de promotores';
+  assert (select c->'plan'->>'slug' from jsonb_array_elements(o->'codes') c where c->>'code' = current_setting('test.code2')) = 'beira-seguros';
+  raise notice 'OK visão geral de códigos e mediadoras';
+end $$;
+-- dono não lê dados das mediadoras diretamente
+do $$ begin assert (select count(*) from clients) = 0 and (select count(*) from policies) = 0; raise notice 'OK dono não vê carteiras'; end $$;
+select public.platform_set_max_promoters(current_setting('test.segurgal')::uuid, 40);
+do $$ begin
+  -- a mediadora "nova" tem o Luiz ativo + o convite do Rui (2 lugares usados)
+  perform public.platform_set_max_promoters(current_setting('test.nova')::uuid, 1);
+  raise exception 'FAIL limite abaixo do usado';
+exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'OK limite não desce abaixo do usado'; end $$;
+select public.platform_revoke_code(current_setting('test.code2'));
+do $$ begin
+  perform public.platform_revoke_code(current_setting('test.code2'));
+  raise exception 'FAIL revogou duas vezes';
+exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'OK código revogado'; end $$;
+reset role;
+do $$ begin assert (select max_promoters from tenants where slug = 'segurgal') = 40; raise notice 'OK limite atualizado pelo dono'; end $$;

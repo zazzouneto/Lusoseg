@@ -1,5 +1,6 @@
 import type { Claim, ClaimNote, Client, Insurer, InsurerColumnMap, InsurerUpload, InsurerUploadRow, Lead, Policy, Profile, Tenant, TimesheetConfirmation } from '@/lib/types'
 import * as demo from './demo'
+import { demoCodes, markDemoCodeUsed } from '@/lib/platform'
 
 /**
  * Base de dados local do MODO DEMO (sem Supabase), guardada no aparelho (localStorage).
@@ -67,32 +68,29 @@ export function loadDb(m: DemoMode = getMode()): LocalDb {
 export const saveDb = (m: DemoMode, db: LocalDb) => localStorage.setItem(dbKey(m), JSON.stringify(db))
 export const resetDb = (m: DemoMode) => localStorage.removeItem(dbKey(m))
 
-/**
- * Códigos de ativação da DEMONSTRAÇÃO (em produção os códigos vivem no Supabase).
- * O do piloto cria a More Segurgal com o promotor Luiz já na equipa.
- */
-const DEMO_CODES: Record<string, { tenant: Tenant; members: { full_name: string; role: 'promoter' }[] }> = {
-  'LSG-SEGU-RGAL-2026': {
-    tenant: { id: 't1', name: 'More Segurgal — Sociedade Mediação de Seguros', slug: 'segurgal', max_promoters: 30 },
-    members: [{ full_name: 'Luiz', role: 'promoter' }],
-  },
-}
+/** Código do piloto na demonstração (em produção os códigos vivem no Supabase). */
 export const DEMO_PILOT_CODE = 'LSG-SEGU-RGAL-2026'
 
-/** Ativa uma mediadora nova na base local 'zero'. Devolve o id da Direção criada. */
+/**
+ * Ativa uma mediadora nova na base local 'zero' com um código de demonstração
+ * (o do piloto ou um gerado no painel Impact Force). Devolve o id da Direção criada.
+ */
 export function activateDemo(code: string, adminName: string): string {
-  const plan = DEMO_CODES[code.trim().toUpperCase()]
-  if (!plan) throw new Error('Código de ativação inválido.')
+  const row = demoCodes().find((c) => c.code === code.trim().toUpperCase())
+  if (!row) throw new Error('Código de ativação inválido.')
+  if (row.redeemed_at && row.code !== DEMO_PILOT_CODE) throw new Error('Este código já foi usado.')
+  const tenant: Tenant = { id: row.code === DEMO_PILOT_CODE ? 't1' : crypto.randomUUID(), name: row.plan.tenant_name, slug: row.plan.slug, max_promoters: row.plan.max_promoters }
   const adminId = crypto.randomUUID()
   const db: LocalDb = {
     ...seed('zero'),
-    tenant: plan.tenant,
+    tenant,
     profiles: [
-      { id: adminId, tenant_id: plan.tenant.id, role: 'admin', full_name: adminName.trim() || 'Direção Geral', phone: null, active: true },
-      ...plan.members.map((m) => ({ id: crypto.randomUUID(), tenant_id: plan.tenant.id, role: m.role, full_name: m.full_name, phone: null, active: true })),
+      { id: adminId, tenant_id: tenant.id, role: 'admin', full_name: adminName.trim() || 'Direção Geral', phone: null, active: true },
+      ...row.plan.members.map((m) => ({ id: crypto.randomUUID(), tenant_id: tenant.id, role: m.role, full_name: m.full_name, phone: null, active: true })),
     ],
   }
   saveDb('zero', db)
   setMode('zero')
+  markDemoCodeUsed(row.code, tenant.id)
   return adminId
 }

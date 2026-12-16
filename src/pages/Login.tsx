@@ -15,7 +15,11 @@ const NAME_KEY = 'lusoseg:nome-pendente'
 
 /** Formata enquanto se escreve: LSG-XXXX-XXXX-XXXX */
 function formatCode(v: string) {
-  const raw = v.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^LSG/, '').slice(0, 12)
+  let raw = v.toUpperCase().replace(/[^A-Z0-9]/g, '')
+  if (raw.startsWith('LSG')) raw = raw.slice(3)
+  // Colar o código completo por cima do "LSG-" já escrito.
+  if (raw.length > 12 && raw.startsWith('LSG')) raw = raw.slice(3)
+  raw = raw.slice(0, 12)
   return ['LSG', ...(raw.match(/.{1,4}/g) ?? [])].join('-')
 }
 const codeOk = (c: string) => /^LSG-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(c)
@@ -139,6 +143,9 @@ export function Login() {
           spellCheck={false}
         />
       </Field>
+      {!isDemo && (
+        <p className="-mt-2 text-xs text-graphite">A conta da Direção tem de usar um email diferente dos promotores incluídos no código.</p>
+      )}
       <Field label="O seu nome (Direção)">
         <input className="input py-3" value={name} required onChange={(e) => setName(e.target.value)} />
       </Field>

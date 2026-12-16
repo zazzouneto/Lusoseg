@@ -50,6 +50,12 @@ Em modo demo os dados vivem só no aparelho. Com o Supabase ligado, Direção e 
 7. A Direção abre a app → **Ativar código** → código + nome + email + palavra-passe. Fica criada a mediadora, a conta da Direção, as seguradoras e os convites do plano.
 8. Cada promotor convidado abre a app → **Fui convidado** → cria conta com o email do convite e entra direto na sua carteira. A Direção pode convidar mais membros em **Equipa** (até ao limite do plano).
 
+9. **Painel Impact Force** (gerar códigos sem SQL): no SQL Editor, uma vez, com o email da conta da Impact Force:
+   ```sql
+   insert into public.platform_admins (user_id) select id from auth.users where email = 'o-teu-email' on conflict do nothing;
+   ```
+   Ao entrar na app aparece o separador **Impact Force**. O `schema.sql` pode ser executado de novo sempre que mudar (é idempotente).
+
 Para desenvolvimento local: copiar `.env.example` para `.env.local` com as mesmas duas variáveis.
 
 ## Testar as regras de acesso (RLS)

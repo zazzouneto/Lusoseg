@@ -20,6 +20,7 @@ const NAV = [
   { to: '/sinistros', label: 'Sinistros' },
   { to: '/equipa', label: 'Equipa', adminOnly: true },
   { to: '/batimento', label: 'Batimento', adminOnly: true },
+  { to: '/impact-force', label: 'Impact Force', platformOnly: true },
 ]
 
 export function Wordmark({ className = '', light = false }: { className?: string; light?: boolean }) {
@@ -78,9 +79,9 @@ function Hero() {
 }
 
 export function Layout() {
-  const { profile, signOut } = useAuth()
+  const { profile, signOut, isPlatformAdmin } = useAuth()
   const navigate = useNavigate()
-  const nav = NAV.filter((n) => !n.adminOnly || profile?.role === 'admin')
+  const nav = NAV.filter((n) => (!n.adminOnly || profile?.role === 'admin') && (!n.platformOnly || isPlatformAdmin))
 
   return (
     <div className="min-h-full">

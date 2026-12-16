@@ -1,7 +1,11 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 
-const url = import.meta.env.VITE_SUPABASE_URL as string | undefined
-const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined
+/** Aceita o URL do projeto mesmo que venha com /rest/v1, espaços ou barra no fim. */
+const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)
+  ?.trim()
+  .replace(/\/(rest|auth|storage|realtime)\/v1\/?.*$/i, '')
+  .replace(/\/+$/, '')
+const key = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim()
 /** VITE_FORCE_DEMO=1 gera a cópia de demonstração mesmo com o Supabase configurado. */
 const forceDemo = import.meta.env.VITE_FORCE_DEMO === '1'
 

@@ -597,6 +597,12 @@ begin
   if not found then raise exception 'Código de ativação inválido.'; end if;
   if v_row.redeemed_at is not null then raise exception 'Este código já foi usado.'; end if;
   if v_row.expires_at is not null and v_row.expires_at < now() then raise exception 'Este código expirou.'; end if;
+  -- A Direção não pode usar o email de um membro do plano (esse email fica para o convite dele).
+  select m2 into m from jsonb_array_elements(coalesce(v_row.plan->'members', '[]'::jsonb)) m2
+   where lower(m2->>'email') = (select lower(email) from auth.users where id = auth.uid()) limit 1;
+  if m is not null then
+    raise exception 'Este email está reservado para % (equipa inicial deste código). Crie a conta da Direção com outro email.', m->>'full_name';
+  end if;
 
   perform set_config('lusoseg.system', 'on', true);
 
@@ -779,6 +785,114 @@ grant select, insert, update, delete on
   public.pending_members, public.insurer_column_maps, public.insurer_uploads, public.insurer_upload_rows
   to authenticated;
 revoke all on public.activation_codes from anon, authenticated;
+
+-- -----------------------------------------------------------------------------
+-- 5e. Painel Impact Force (dono da plataforma)
+--  Só quem estiver em platform_admins entra no painel: gera códigos de ativação,
+--  vê as mediadoras e ajusta o limite de promotores. Nenhuma conta de uma
+--  mediadora (Direção ou promotor) consegue ler esta tabela nem usar as funções.
+--  Para te tornares dono (SQL Editor, uma vez):
+--    insert into public.platform_admins (user_id)
+--    select id from auth.users where email = 'o-teu-email' on conflict do nothing;
+-- -----------------------------------------------------------------------------
+create table if not exists public.platform_admins (
+  user_id     uuid primary key references auth.users (id) on delete cascade,
+  created_at  timestamptz not null default now()
+);
+alter table public.platform_admins enable row level security;
+revoke all on public.platform_admins from anon, authenticated;
+
+create or replace function public.is_platform_admin()
+returns boolean language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.platform_admins where user_id = auth.uid())
+$$;
+revoke all on function public.is_platform_admin() from public, anon;
+grant execute on function public.is_platform_admin() to authenticated;
+
+create or replace function public.platform_generate_code(p_plan jsonb, p_expires_at timestamptz default null)
+returns text language plpgsql security definer set search_path = public, extensions as $$
+declare
+  v_slug text := lower(trim(coalesce(p_plan->>'slug', '')));
+  v_max  int;
+  m      jsonb;
+begin
+  if not public.is_platform_admin() then
+    raise exception 'Apenas a Impact Force pode gerar códigos.' using errcode = 'insufficient_privilege';
+  end if;
+  if coalesce(trim(p_plan->>'tenant_name'), '') = '' then raise exception 'Indique o nome da mediadora.'; end if;
+  if v_slug !~ '^[a-z0-9][a-z0-9-]{1,39}$' then
+    raise exception 'Identificador inválido: use 2 a 40 letras minúsculas, números ou hífenes.';
+  end if;
+  if exists (select 1 from public.tenants where slug = v_slug)
+     or exists (select 1 from public.activation_codes where redeemed_at is null and plan->>'slug' = v_slug) then
+    raise exception 'Já existe uma mediadora ou um código por usar com o identificador "%".', v_slug;
+  end if;
+  v_max := coalesce((p_plan->>'max_promoters')::int, 30);
+  if v_max < 1 or v_max > 500 then raise exception 'O limite de promotores tem de estar entre 1 e 500.'; end if;
+  for m in select * from jsonb_array_elements(coalesce(p_plan->'members', '[]'::jsonb)) loop
+    if coalesce(trim(m->>'full_name'), '') = '' then raise exception 'Todos os membros precisam de nome.'; end if;
+    if coalesce(m->>'email', '') !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' then raise exception 'Email inválido: %', coalesce(m->>'email', '(vazio)'); end if;
+    if coalesce(m->>'role', 'promoter') not in ('promoter', 'admin') then raise exception 'Papel inválido: %', m->>'role'; end if;
+  end loop;
+  if (select count(*) from jsonb_array_elements(coalesce(p_plan->'members', '[]'::jsonb)) x where coalesce(x->>'role', 'promoter') = 'promoter') > v_max then
+    raise exception 'Há mais promotores do que o limite do plano (%).', v_max;
+  end if;
+  return public.generate_activation_code(
+    jsonb_set(jsonb_set(p_plan, '{slug}', to_jsonb(v_slug)), '{max_promoters}', to_jsonb(v_max)), p_expires_at);
+end $$;
+
+create or replace function public.platform_overview()
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+begin
+  if not public.is_platform_admin() then
+    raise exception 'Apenas a Impact Force.' using errcode = 'insufficient_privilege';
+  end if;
+  return jsonb_build_object(
+    'codes', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'code', c.code, 'plan', c.plan, 'created_at', c.created_at, 'expires_at', c.expires_at,
+        'redeemed_at', c.redeemed_at, 'tenant_id', c.tenant_id) order by c.created_at desc)
+      from public.activation_codes c), '[]'::jsonb),
+    'tenants', coalesce((
+      select jsonb_agg(jsonb_build_object(
+        'id', t.id, 'name', t.name, 'slug', t.slug, 'max_promoters', t.max_promoters, 'created_at', t.created_at,
+        'admins',    (select count(*) from public.profiles p where p.tenant_id = t.id and p.role = 'admin' and p.active),
+        'promoters', (select count(*) from public.profiles p where p.tenant_id = t.id and p.role = 'promoter' and p.active),
+        'pending',   (select count(*) from public.pending_members pm where pm.tenant_id = t.id),
+        'clients',   (select count(*) from public.clients cl where cl.tenant_id = t.id)) order by t.created_at desc)
+      from public.tenants t), '[]'::jsonb));
+end $$;
+
+create or replace function public.platform_revoke_code(p_code text)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_platform_admin() then
+    raise exception 'Apenas a Impact Force.' using errcode = 'insufficient_privilege';
+  end if;
+  delete from public.activation_codes where code = upper(trim(p_code)) and redeemed_at is null;
+  if not found then raise exception 'Código inexistente ou já usado.'; end if;
+end $$;
+
+create or replace function public.platform_set_max_promoters(p_tenant uuid, p_max int)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_platform_admin() then
+    raise exception 'Apenas a Impact Force.' using errcode = 'insufficient_privilege';
+  end if;
+  if p_max < 1 or p_max > 500 then raise exception 'O limite tem de estar entre 1 e 500.'; end if;
+  if p_max < (select count(*) from public.profiles where tenant_id = p_tenant and role = 'promoter' and active)
+           + (select count(*) from public.pending_members where tenant_id = p_tenant and role = 'promoter') then
+    raise exception 'A mediadora já tem mais promotores ativos e convites do que %.', p_max;
+  end if;
+  update public.tenants set max_promoters = p_max where id = p_tenant;
+end $$;
+
+revoke all on function public.platform_generate_code(jsonb, timestamptz) from public, anon;
+revoke all on function public.platform_overview() from public, anon;
+revoke all on function public.platform_revoke_code(text) from public, anon;
+revoke all on function public.platform_set_max_promoters(uuid, int) from public, anon;
+grant execute on function public.platform_generate_code(jsonb, timestamptz), public.platform_overview(),
+  public.platform_revoke_code(text), public.platform_set_max_promoters(uuid, int) to authenticated;
 
 -- -----------------------------------------------------------------------------
 -- 6. Realtime (sincronização Desktop ↔ App Móvel). RLS aplica-se também aqui.
