@@ -1,0 +1,30 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-brand: "Quicksand", "Plus Jakarta Sans", sans-serif;
+
+  --color-navy: #232B54;
+  --color-navy-hover: #1A2142;
+  --color-accent: #3B5199;
+  --color-soft: #F3F5F9;
+  --color-soft-2: #EEF2FA;
+  --color-graphite: #525C6E;
+  --color-ok: #059669;
+  --color-warn: #D97706;
+  --color-danger: #DC2626;
+}
+
+@layer base {
+  html, body, #root { height: 100%; }
+  body { @apply bg-soft font-sans text-navy antialiased; }
+}
+
+/* Classes de componente (Tailwind v4: @utility permite @apply e variantes como hover:) */
+@utility card { @apply rounded-2xl border border-slate-200/70 bg-white shadow-sm; }
+@utility btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition disabled:opacity-50; }
+@utility btn-primary { @apply btn bg-navy text-white hover:bg-navy-hover; }
+@utility btn-ghost { @apply btn text-graphite hover:bg-soft-2; }
+@utility btn-ok { @apply btn bg-ok text-white hover:brightness-95; }
+@utility input { @apply w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20; }
+@utility label { @apply mb-1 block text-xs font-semibold uppercase tracking-wide text-graphite; }

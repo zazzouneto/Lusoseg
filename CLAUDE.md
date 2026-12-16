@@ -1,0 +1,168 @@
+# CLAUDE.md — Lusoseg (CRM & Gestão para Mediadoras de Seguros)
+
+> Ficheiro de contexto mestre para desenvolvimento assistido por IA (Claude / Claude Code) e gestão do repositório Git da aplicação **Lusoseg**, desenvolvida pela **Impact Force**.
+
+---
+
+## 1. Identidade do Projeto
+
+* **Nome da Aplicação:** Lusoseg
+* **Empresa Desenvolvedora:** Impact Force (Viseu, Portugal — www.impactforce.pt)
+* **Primeiro Cliente (Piloto / White-Label):** More Segurgal — Sociedade Mediação de Seguros
+* **Objetivo:** Plataforma SaaS / White-Label (Desktop Web + App Móvel PWA sincronizados em tempo real) para mediadoras de seguros em Portugal, substituindo folhas de Excel dispersas por um CRM operacional focado em clientes, apólices, leads, lembretes, folhas de ponto e gestão de equipa de promotores.
+
+---
+
+## 2. Arquitetura Alvo (Produção)
+
+* **Frontend:** React + TypeScript + Vite + Tailwind CSS (configurado como **PWA** instalável em Android, iOS e Desktop).
+* **Backend & Base de Dados:** **Supabase** (PostgreSQL + Auth + Realtime + Row Level Security / RLS).
+* **Alojamento:** Vercel ou Netlify (CI/CD automático via GitHub).
+* **Suporte Integrado:** Botão flutuante/fixo de **WhatsApp Comercial da Impact Force** (`+351 967 941 784`) presente na versão Desktop e na App Móvel.
+
+---
+
+## 3. Papéis de Utilizador & Permissões (RBAC)
+
+A aplicação suporta multi-tenant (várias mediadoras no futuro) e até **30 promotores ativos** por mediadora:
+
+1. **Direção Geral (`admin`):**
+   * Acesso total à carteira da mediadora (todos os clientes, apólices, leads, lembretes e folhas de ponto).
+   * Gestão de promotores (ativar/desativar até ao limite contratado).
+   * Dashboards consolidados e comparação de desempenho por promotor.
+2. **Promotor (`promoter`):**
+   * Portal isolado (aplicado via RLS na base de dados).
+   * Só visualiza, cria e edita os **seus próprios leads, contas de clientes, apólices e confirmações de folha de ponto**.
+   * Não vê a carteira nem os leads de outros promotores.
+
+---
+
+## 4. Módulos Funcionais (MVP — Fase 1)
+
+### 4.1. Dashboard Executivo
+
+* **KPIs:** Volume de faturação anual da carteira (€), percentagem de folhas de ponto confirmadas no mês, valor em pipeline de leads (€), quantidade de lembretes urgentes e vendas fechadas vs. confirmadas.
+* **Gráficos:**
+  * Distribuição por **Seguradora e Ramo/Produto** (barras empilhadas).
+  * Desempenho / Volume de Carteira por **Promotor (€)**.
+* **Bloco de Ação Rápida:** Lista de lembretes atrasados e para hoje com botão direto para abrir WhatsApp.
+
+### 4.2. CRM — Contas de Clientes & Apólices (Motor de Busca Inteligente)
+
+* Ficha de cliente (Nome/Razão Social, NIF/NIPC, Telemóvel, Email, Promotor Responsável).
+* Lista expansível das apólices associadas (Nº Apólice, Seguradora, Ramo, Objeto/Matrícula, Mês de Renovação `01..12`, Prémio Anual Base).
+* **Motor de Busca Combinado:** Filtro simultâneo em tempo real por texto livre (nome, NIF, nº apólice, matrícula), Promotor, Seguradora e Mês de Vencimento, com recálculo instantâneo do volume filtrado (€).
+
+### 4.3. Leads & Central de Lembretes
+
+* Registo otimizado para telemóvel: Nome, WhatsApp, NIF/NIPC, Promotor, Ramo, Seguradora Alvo, Prémio Estimado (€), Nº Proposta/Apólice, Etapa do Funil, Data de Follow-up e Notas.
+* **Funil:** `Novo` → `Em Cotação` → `Proposta Enviada` → `Fechado (Aguardando Lista)` → `Confirmado na Seguradora` / `Perdido`.
+* **Vistas:** Lista e Quadro Kanban.
+* **Central de Lembretes:** Separação automática em *Atrasados*, *Para Hoje* e *Próximos 7 Dias*, com ações de **WhatsApp**, **Reagendar (+3 dias)** e **Concluir**.
+
+### 4.4. Controlo Mensal de Folha de Ponto
+
+* Lista fixa de clientes que exigem confirmação mensal de folha de ponto, filtrável por `YYYY-MM`.
+* Barra de progresso mensal (`X de Y clientes confirmados`).
+* Alteração em 1 clique: `Pendente` → `Em Andamento` → `Realizada` (gravando automaticamente timestamp `confirmed_at` e `confirmed_by`).
+
+---
+
+## 5. Roadmap — Fase 2 (Fora da Entrega Inicial, Em Avaliação)
+
+### Batimento de Listas das Seguradoras & Análise Ano-contra-Ano (YoY)
+
+* Upload de ficheiros CSV/Excel mensais das seguradoras (ex.: Fidelidade, Zurich, Tranquilidade, Allianz, Ageas, Mapfre, Prévoir).
+* **Comparação Mês contra Mês do Ano Anterior** (ex.: upload de `01/2028` comparado com a carteira existente de `01/2027`):
+  * Apuramento automático do **Volume de Faturação** da carga vs. ano anterior.
+  * Deteção de apólices que **não coincidem / em falta** (risco de churn/anulação).
+  * Alertas visuais e filtros rápidos para agravamentos de prémio **> 5%**, **> 10%** e **> 15%**.
+  * Conciliação automática de leads em estado `Fechado (Aguardando Lista)` para `Confirmado na Seguradora`.
+
+---
+
+## 6. Identidade Visual & White-Label
+
+* **Paleta Corporativa (Tema Claro — More Segurgal / Lusoseg):**
+  * Azul Marinho Principal: `#232B54`
+  * Azul Marinho Hover: `#1A2142`
+  * Azul Destaque: `#3B5199`
+  * Fundo Suave: `#F3F5F9` / `#EEF2FA`
+  * Cinzento Grafite: `#525C6E`
+  * Semânticas: Esmeralda (`#059669`) para confirmações/WhatsApp, Âmbar (`#D97706`) para alertas/pendentes, Vermelho (`#DC2626`) para atrasos/falhas.
+* **Tipografia:** `Plus Jakarta Sans` (interface) e `Quicksand` (wordmark).
+* **Regras de UX:** Nunca usar `alert()` ou `confirm()` nativos do navegador; utilizar sempre toasts e modais personalizados.
+
+---
+
+## 7. Estrutura de Pastas do Repositório (`CRM/`)
+
+```text
+CRM/
+├── .gitignore
+├── CLAUDE.md
+├── README.md
+├── package.json
+├── docs/
+│   ├── ESPECIFICACAO_FUNCIONAL.md
+│   ├── PROPOSTA_COMERCIAL_SEGURGAL.md
+│   └── ROADMAP_FASE2_BATIMENTO.md
+├── supabase/
+│   └── schema.sql
+└── prototypes/
+    ├── README.md
+    ├── lusoseg_app.html               (colocar aqui o protótipo segurgal_hub.html)
+    └── proposta_interativa.html       (colocar aqui a proposta_interativa_impactforce_segurgal.html)
+```
+
+---
+
+## 8. Comandos Rápidos para Iniciar no Git + Claude
+
+```bash
+cd CRM
+git init
+git add .
+git commit -m "chore: estrutura inicial do CRM Lusoseg"
+```
+
+### Primeiro Prompt Sugerido para o Claude Code:
+
+> "Lê o ficheiro `CLAUDE.md`, `supabase/schema.sql` e os protótipos na pasta `prototypes/`. Vamos estruturar o projeto **Lusoseg** em React + Vite + TypeScript + Tailwind + Supabase PWA, mantendo exatamente a identidade visual clara (`#232B54`), os módulos da Fase 1 (Dashboard, CRM com busca inteligente, Leads & Lembretes, Folha de Ponto, RBAC para Direção + até 30 Promotores e botão WhatsApp integrado) e deixando o módulo de Batimento sinalizado como Roadmap Fase 2."
+---
+
+## 9. Estado Atual & Convenções de Desenvolvimento
+
+> Secção mantida pelo Claude Code. Atualizar sempre que a arquitetura mudar.
+
+### Stack instalada
+* Vite 8 · React 19 · TypeScript 5.9 · Tailwind CSS 4 (`@tailwindcss/vite`, tema em `src/index.css` via `@theme`) · `vite-plugin-pwa` 2 · Supabase JS 2 · React Router 7 · Recharts 3 · lucide-react.
+
+### Estrutura de código
+```text
+src/
+├── main.tsx / App.tsx      # providers e rotas
+├── index.css               # paleta, fontes e classes .card .btn-* .input .label
+├── lib/                    # supabase client, auth, tipos, formatação, lembretes
+├── data/store.tsx          # camada de dados única (Supabase + Realtime ou MODO DEMO)
+├── data/demo.ts            # dados fictícios do modo demo
+├── components/             # Layout, Modal, Toast, WhatsApp, ui
+└── pages/                  # Dashboard, Clientes, Leads, Lembretes, FolhaPonto, Equipa, Batimento (Fase 2)
+```
+
+### Regras
+* **Segurança = RLS.** Esconder rotas no frontend é só UX; qualquer regra de acesso nova tem de existir em `supabase/schema.sql` e ser coberta em `supabase/tests/01_rls_test.sql`.
+* `tenant_id` e (para promotores) `promoter_id` são preenchidos por trigger — o frontend não deve confiar no valor que envia.
+* `confirmed_at` / `confirmed_by` da folha de ponto são gravados pela base de dados.
+* Lembretes = `leads.follow_up_date` (Concluir → `null`; Reagendar → +3 dias). Etapas `confirmado`/`perdido` limpam o follow-up.
+* Sem `alert()`/`confirm()`: usar `useToast()` e `<Modal>`.
+* Textos da interface em **português europeu**; valores com `formatEUR`, datas `dd/mm/aaaa`.
+* NIF/NIPC: 9 dígitos (validado na BD e no formulário).
+* Sem variáveis `VITE_SUPABASE_*` a app arranca em **modo demo** com seletor de perfil para testar o RBAC.
+
+### Pendentes conhecidos (próximos passos)
+* Convite/criação de promotores pela Direção (Edge Function com service role → `auth.admin.inviteUserByEmail` + insert em `profiles`).
+* Ler `tenants.max_promoters` e branding white-label da BD (hoje o ecrã Equipa usa o valor do demo).
+* Edição/remoção de clientes e apólices; ligação lead → cliente ao confirmar.
+* Integrar os protótipos HTML de `prototypes/` quando forem adicionados (comparar UI).
+* Code-splitting das páginas (bundle > 500 kB por causa do Recharts).
