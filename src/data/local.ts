@@ -1,4 +1,4 @@
-import type { Claim, ClaimNote, Client, Insurer, Lead, Policy, Profile, Tenant, TimesheetConfirmation } from '@/lib/types'
+import type { Claim, ClaimNote, Client, Insurer, InsurerColumnMap, InsurerUpload, InsurerUploadRow, Lead, Policy, Profile, Tenant, TimesheetConfirmation } from '@/lib/types'
 import * as demo from './demo'
 
 /**
@@ -18,6 +18,9 @@ export interface LocalDb {
   timesheets: TimesheetConfirmation[]
   claims: Claim[]
   claimNotes: ClaimNote[]
+  columnMaps: InsurerColumnMap[]
+  uploads: InsurerUpload[]
+  uploadRows: Record<string, InsurerUploadRow[]>
 }
 
 const MODE_KEY = 'lusoseg:modo'
@@ -32,7 +35,7 @@ export function seed(m: DemoMode): LocalDb {
       tenant: { ...demo.demoTenant, name: 'A sua mediadora' },
       profiles: [{ ...demo.demoProfiles[0] }],
       insurers: demo.demoInsurers,
-      clients: [], policies: [], leads: [], timesheets: [], claims: [], claimNotes: [],
+      clients: [], policies: [], leads: [], timesheets: [], claims: [], claimNotes: [], columnMaps: [], uploads: [], uploadRows: {},
     }
   }
   return {
@@ -45,6 +48,9 @@ export function seed(m: DemoMode): LocalDb {
     timesheets: demo.demoTimesheets,
     claims: demo.demoClaims,
     claimNotes: demo.demoClaimNotes,
+    columnMaps: [],
+    uploads: demo.demoUploads,
+    uploadRows: demo.demoUploadRows,
   }
 }
 

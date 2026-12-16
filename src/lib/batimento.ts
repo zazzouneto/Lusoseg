@@ -1,0 +1,313 @@
+import type { BatField, Client, ColumnMap, Lead, Policy } from './types'
+
+/**
+ * Batimento de listas das seguradoras: leitura do ficheiro, mapa de colunas e
+ * cruzamento com a carteira. Tudo corre no browser; só o resultado validado é gravado.
+ */
+
+export const BAT_FIELDS: { id: BatField; label: string; required: boolean; hint: string }[] = [
+  { id: 'policy_number', label: 'Nº de apólice', required: true, hint: 'Chave principal do cruzamento' },
+  { id: 'premium', label: 'Prémio (€)', required: true, hint: 'Prémio anual da apólice' },
+  { id: 'nif', label: 'NIF / NIPC', required: false, hint: 'Usado se o nº de apólice não coincidir' },
+  { id: 'holder_name', label: 'Tomador / Segurado', required: false, hint: 'Para identificar apólices novas' },
+  { id: 'line', label: 'Ramo / Produto', required: false, hint: 'Ajuda no cruzamento por NIF' },
+]
+
+/** Sinónimos usados pelas seguradoras portuguesas nos títulos das colunas. */
+const SYNONYMS: Record<BatField, string[]> = {
+  policy_number: ['apolice', 'n apolice', 'numero apolice', 'n.o apolice', 'no apolice', 'contrato', 'n contrato', 'numero contrato', 'policy', 'policy number', 'apol'],
+  premium: ['premio', 'premio total', 'premio anual', 'premio comercial', 'premio bruto', 'valor', 'premio liquido', 'premium', 'total'],
+  nif: ['nif', 'nipc', 'contribuinte', 'n contribuinte', 'nif tomador', 'nif nipc', 'vat'],
+  holder_name: ['tomador', 'nome', 'segurado', 'cliente', 'nome tomador', 'tomador do seguro', 'nome do cliente'],
+  line: ['ramo', 'produto', 'modalidade', 'linha', 'ramo produto', 'tipo'],
+}
+
+const norm = (s: string) =>
+  s
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[º°ª]/g, 'o')
+    .replace(/\(.*?\)|€/g, ' ')
+    .replace(/[^a-z0-9.]+/g, ' ')
+    .replace(/\bn\.?o\b|\bnr\b|\bnum\b/g, 'n')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+/** Nº de apólice comparável: só letras e dígitos, sem zeros à esquerda. "0AT 77.120" ≡ "AT-77120". */
+export const normPolicy = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, '').replace(/^0+/, '')
+export const normNif = (s: string | null | undefined) => (s ?? '').replace(/\D/g, '').replace(/^(PT)?/, '').slice(-9)
+
+/** "1.234,56 €" | "1234.56" | 1234.56 → 1234.56 */
+export function parseMoney(v: unknown): number {
+  if (typeof v === 'number') return Math.round(v * 100) / 100
+  let s = String(v ?? '').replace(/[€\s]/g, '').replace(/eur/i, '')
+  if (!s) return 0
+  const neg = /^-|\(.*\)$/.test(s)
+  s = s.replace(/[()-]/g, '')
+  const lastComma = s.lastIndexOf(',')
+  const lastDot = s.lastIndexOf('.')
+  if (lastComma > lastDot) s = s.replace(/\./g, '').replace(',', '.')
+  else if (lastDot > lastComma && lastComma >= 0) s = s.replace(/,/g, '')
+  else if (lastComma === -1 && (s.match(/\./g) ?? []).length > 1) s = s.replace(/\./g, '')
+  const n = Number(s)
+  return Number.isFinite(n) ? Math.round((neg ? -n : n) * 100) / 100 : 0
+}
+
+export type Sheet = string[][]
+
+/** CSV com ; ou , (deteta), aspas e quebras de linha dentro de aspas. */
+export function parseCsv(text: string): Sheet {
+  const clean = text.replace(/^﻿/, '')
+  const firstLine = clean.split(/\r?\n/, 1)[0] ?? ''
+  const delim = [';', '\t', ','].sort((a, b) => firstLine.split(b).length - firstLine.split(a).length)[0]
+  const rows: Sheet = []
+  let row: string[] = []
+  let cell = ''
+  let quoted = false
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i]
+    if (quoted) {
+      if (ch === '"' && clean[i + 1] === '"') {
+        cell += '"'
+        i++
+      } else if (ch === '"') quoted = false
+      else cell += ch
+    } else if (ch === '"') quoted = true
+    else if (ch === delim) {
+      row.push(cell)
+      cell = ''
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && clean[i + 1] === '\n') i++
+      row.push(cell)
+      rows.push(row)
+      row = []
+      cell = ''
+    } else cell += ch
+  }
+  if (cell || row.length) {
+    row.push(cell)
+    rows.push(row)
+  }
+  return rows.filter((r) => r.some((c) => c.trim() !== ''))
+}
+
+/** Lê CSV ou Excel (.xlsx). O leitor de Excel só é descarregado quando preciso. */
+export async function readSheetFile(file: File): Promise<Sheet> {
+  const name = file.name.toLowerCase()
+  if (name.endsWith('.xlsx')) {
+    const { readSheet } = await import('read-excel-file/browser')
+    const data = await readSheet(file)
+    return data.map((r) => r.map((c) => (c === null || c === undefined ? '' : c instanceof Date ? c.toISOString().slice(0, 10) : String(c))))
+  }
+  if (name.endsWith('.xls')) throw new Error('Formato .xls antigo: abra no Excel e guarde como .xlsx ou .csv.')
+  const buf = await file.arrayBuffer()
+  // Muitas seguradoras exportam CSV em Windows-1252; se UTF-8 falhar, tenta latin1.
+  let text = new TextDecoder('utf-8').decode(buf)
+  if (text.includes('�')) text = new TextDecoder('windows-1252').decode(buf)
+  return parseCsv(text)
+}
+
+/** Encontra a linha de títulos (há ficheiros com linhas de cabeçalho da seguradora por cima). */
+export function findHeaderRow(sheet: Sheet): number {
+  let best = 0
+  let bestScore = -1
+  sheet.slice(0, 15).forEach((row, i) => {
+    const score = Object.keys(guessMapping(row)).length
+    if (score > bestScore) {
+      best = i
+      bestScore = score
+    }
+  })
+  return best
+}
+
+/** Sugere o mapa de colunas a partir dos títulos. */
+export function guessMapping(headers: string[]): ColumnMap {
+  const map: ColumnMap = {}
+  const used = new Set<string>()
+  // Primeiro correspondências exatas, depois por "contém".
+  for (const pass of ['exact', 'contains'] as const) {
+    for (const f of BAT_FIELDS) {
+      if (map[f.id]) continue
+      const h = headers.find((h) => {
+        if (!h || used.has(h)) return false
+        const n = norm(h)
+        return SYNONYMS[f.id].some((s) => (pass === 'exact' ? n === s : n.includes(s)))
+      })
+      if (h) {
+        map[f.id] = h
+        used.add(h)
+      }
+    }
+  }
+  return map
+}
+
+export interface ListRow {
+  policy_number: string
+  premium: number
+  nif: string | null
+  holder_name: string | null
+  line: string | null
+}
+
+export function extractRows(sheet: Sheet, headerRow: number, map: ColumnMap): ListRow[] {
+  const headers = sheet[headerRow] ?? []
+  const idx = (f: BatField) => (map[f] ? headers.indexOf(map[f]!) : -1)
+  const ix = { policy_number: idx('policy_number'), premium: idx('premium'), nif: idx('nif'), holder_name: idx('holder_name'), line: idx('line') }
+  const val = (r: string[], i: number) => (i >= 0 ? (r[i] ?? '').trim() : '')
+  return sheet
+    .slice(headerRow + 1)
+    .map((r) => ({
+      policy_number: val(r, ix.policy_number),
+      premium: parseMoney(val(r, ix.premium)),
+      nif: val(r, ix.nif) || null,
+      holder_name: val(r, ix.holder_name) || null,
+      line: val(r, ix.line) || null,
+    }))
+    .filter((r) => r.policy_number && !/^total/i.test(r.policy_number))
+}
+
+// ---------------------------------------------------------------------------
+// Cruzamento com a carteira
+// ---------------------------------------------------------------------------
+
+export interface MatchedRow {
+  row: ListRow
+  policy: Policy
+  client: Client | undefined
+  /** 'numero' = nº de apólice igual; 'nif' = mesmo cliente/ramo mas nº diferente. */
+  via: 'numero' | 'nif'
+  /** Prémio de referência: lista do mesmo mês do ano anterior ou, se não houver, a carteira. */
+  previous: number
+  previousSource: 'ano_anterior' | 'carteira'
+  /** Variação em % face à referência (null se a referência for 0). */
+  change: number | null
+}
+
+export interface NewRow {
+  row: ListRow
+  client: Client | undefined
+  lead: Lead | undefined
+}
+
+export interface MissingRow {
+  policy: Policy
+  client: Client | undefined
+  /** Estava na lista do ano anterior? (risco maior de anulação) */
+  inLastYear: boolean
+}
+
+export interface BatResult {
+  matched: MatchedRow[]
+  missing: MissingRow[]
+  fresh: NewRow[]
+  total: number
+  previousTotal: number | null
+  previousSource: 'ano_anterior' | 'carteira'
+  duplicates: number
+}
+
+export interface BatInput {
+  rows: ListRow[]
+  insurerId: string
+  policies: Policy[]
+  clients: Client[]
+  leads: Lead[]
+  /** Linhas validadas do mesmo mês do ano anterior (se existirem). */
+  lastYear: { policy_number: string; premium: number }[] | null
+  lastYearTotal: number | null
+}
+
+export function reconcile({ rows, insurerId, policies, clients, leads, lastYear, lastYearTotal }: BatInput): BatResult {
+  const clientById = new Map(clients.map((c) => [c.id, c]))
+  const clientByNif = new Map(clients.filter((c) => c.nif).map((c) => [normNif(c.nif), c]))
+  const book = policies.filter((p) => p.insurer_id === insurerId && p.active)
+  const byNumber = new Map(book.map((p) => [normPolicy(p.policy_number), p]))
+  const lastYearMap = new Map((lastYear ?? []).map((r) => [normPolicy(r.policy_number), r.premium]))
+
+  // Linhas repetidas (mesmo nº) somam-se: algumas seguradoras partem o prémio em frações.
+  const merged = new Map<string, ListRow>()
+  let duplicates = 0
+  for (const r of rows) {
+    const k = normPolicy(r.policy_number)
+    const prev = merged.get(k)
+    if (prev) {
+      duplicates++
+      prev.premium = Math.round((prev.premium + r.premium) * 100) / 100
+    } else merged.set(k, { ...r })
+  }
+
+  const usedPolicies = new Set<string>()
+  const matched: MatchedRow[] = []
+  const pending: ListRow[] = []
+
+  // 1) Nº de apólice
+  for (const [k, row] of merged) {
+    const p = byNumber.get(k)
+    if (p && !usedPolicies.has(p.id)) {
+      usedPolicies.add(p.id)
+      matched.push(buildMatch(row, p, 'numero'))
+    } else pending.push(row)
+  }
+
+  // 2) NIF (+ ramo quando há mais de uma apólice do cliente nesta seguradora)
+  const fresh: NewRow[] = []
+  for (const row of pending) {
+    const client = row.nif ? clientByNif.get(normNif(row.nif)) : undefined
+    const candidates = client ? book.filter((p) => p.client_id === client.id && !usedPolicies.has(p.id)) : []
+    const sameLine = row.line ? candidates.filter((p) => norm(p.line) === norm(row.line!) || norm(row.line!).includes(norm(p.line).split(' ')[0])) : []
+    const p = candidates.length === 1 ? candidates[0] : sameLine.length === 1 ? sameLine[0] : undefined
+    if (p) {
+      usedPolicies.add(p.id)
+      matched.push(buildMatch(row, p, 'nif'))
+    } else {
+      fresh.push({ row, client, lead: findLead(row) })
+    }
+  }
+
+  const missing: MissingRow[] = book
+    .filter((p) => !usedPolicies.has(p.id))
+    .map((p) => ({ policy: p, client: clientById.get(p.client_id), inLastYear: lastYearMap.has(normPolicy(p.policy_number)) }))
+
+  const total = round2([...merged.values()].reduce((s, r) => s + r.premium, 0))
+  const fromBook = round2(book.reduce((s, p) => s + p.annual_premium, 0))
+  return {
+    matched,
+    missing,
+    fresh,
+    total,
+    previousTotal: lastYearTotal ?? (book.length ? fromBook : null),
+    previousSource: lastYearTotal !== null ? 'ano_anterior' : 'carteira',
+    duplicates,
+  }
+
+  function buildMatch(row: ListRow, policy: Policy, via: 'numero' | 'nif'): MatchedRow {
+    const ly = lastYearMap.get(normPolicy(row.policy_number)) ?? lastYearMap.get(normPolicy(policy.policy_number))
+    const previous = ly ?? policy.annual_premium
+    return {
+      row,
+      policy,
+      client: clientById.get(policy.client_id),
+      via,
+      previous,
+      previousSource: ly !== undefined ? 'ano_anterior' : 'carteira',
+      change: previous > 0 ? ((row.premium - previous) / previous) * 100 : null,
+    }
+  }
+
+  function findLead(row: ListRow): Lead | undefined {
+    const waiting = leads.filter((l) => l.stage === 'fechado_aguardando')
+    const k = normPolicy(row.policy_number)
+    return (
+      waiting.find((l) => l.proposal_number && normPolicy(l.proposal_number) === k) ??
+      (row.nif ? waiting.find((l) => l.nif && normNif(l.nif) === normNif(row.nif) && (!l.target_insurer_id || l.target_insurer_id === insurerId)) : undefined)
+    )
+  }
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100
+
+/** Mesmo mês do ano anterior: "2027-01" → "2026-01". */
+export const previousYearPeriod = (period: string) => `${Number(period.slice(0, 4)) - 1}${period.slice(4)}`

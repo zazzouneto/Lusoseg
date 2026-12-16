@@ -1,4 +1,4 @@
-import type { Claim, ClaimNote, Client, Insurer, Lead, Policy, Profile, Tenant, TimesheetConfirmation } from '@/lib/types'
+import type { Claim, ClaimNote, Client, Insurer, InsurerUpload, InsurerUploadRow, Lead, Policy, Profile, Tenant, TimesheetConfirmation } from '@/lib/types'
 import { addDays, currentPeriod, todayISO } from '@/lib/format'
 
 // Dados fictícios para o MODO DEMO (sem Supabase configurado). Nomes e NIFs inventados.
@@ -49,6 +49,7 @@ export const demoLeads: Lead[] = [
   { id: 'l4', promoter_id: 'u-joao', client_id: null, name: 'Pedro Almeida', whatsapp: '915000004', nif: null, line: 'Saúde', target_insurer_id: 'i6', estimated_premium: 780, proposal_number: 'AP-55120', stage: 'fechado_aguardando', follow_up_date: addDays(t, 5), notes: 'Aguardar lista de janeiro', created_at: addDays(t, -20) },
   { id: 'l5', promoter_id: 'u-rita', client_id: null, name: 'Ginásio Fit Viseu', whatsapp: '915000005', nif: '516000005', line: 'Responsabilidade Civil', target_insurer_id: 'i4', estimated_premium: 650, proposal_number: null, stage: 'em_cotacao', follow_up_date: addDays(t, -1), notes: null, created_at: addDays(t, -4) },
   { id: 'l6', promoter_id: 'u-rita', client_id: null, name: 'Farmácia Central', whatsapp: '915000006', nif: '517000006', line: 'Acidentes de Trabalho', target_insurer_id: 'i5', estimated_premium: 1400, proposal_number: 'AP-66001', stage: 'confirmado', follow_up_date: null, notes: null, created_at: addDays(t, -40) },
+  { id: 'l8', promoter_id: 'u-ana', client_id: null, name: 'Café Rossio, Lda', whatsapp: '915000008', nif: '518000008', line: 'Automóvel', target_insurer_id: 'i1', estimated_premium: 440, proposal_number: 'AU-60418', stage: 'fechado_aguardando', follow_up_date: addDays(t, 4), notes: 'Aguardar lista da Fidelidade', created_at: addDays(t, -12) },
   { id: 'l7', promoter_id: 'u-ana', client_id: null, name: 'Rui Costa', whatsapp: '915000007', nif: null, line: 'Vida', target_insurer_id: 'i7', estimated_premium: 360, proposal_number: null, stage: 'perdido', follow_up_date: null, notes: 'Preço', created_at: addDays(t, -30) },
 ]
 
@@ -71,4 +72,19 @@ export const demoClaimNotes: ClaimNote[] = [
   { id: 'cn2', claim_id: 'sn1', author_id: 'u-admin', body: 'Peritagem feita. Oficina aguarda autorização de reparação.', created_at: ago(4) },
   { id: 'cn3', claim_id: 'sn3', author_id: 'u-admin', body: 'Seguradora aprovou a substituição. Cliente pode marcar na Glassdrive.', created_at: ago(1) },
   { id: 'cn4', claim_id: 'sn4', author_id: 'u-admin', body: 'Indemnização paga. Processo encerrado.', created_at: ago(12) },
+]
+
+// Batimento: listas validadas do MESMO MÊS DO ANO ANTERIOR (base da comparação).
+// As planilhas de exemplo em public/exemplos/ correspondem ao mês atual.
+const lastYear = `${Number(period.slice(0, 4)) - 1}${period.slice(4)}`
+const lyRows = (pairs: [string, string, number][]): InsurerUploadRow[] =>
+  pairs.map(([policy_number, policy_id, premium]) => ({ policy_number, policy_id, premium, nif: null, holder_name: null, line: null, status: 'coincide' }))
+export const demoUploadRows: Record<string, InsurerUploadRow[]> = {
+  'up-fid-ly': lyRows([['AT-77120', 'p1', 2840], ['AU-55999', 'p7', 372], ['AT-31313', 'p12', 1650]]),
+  'up-zur-ly': lyRows([['AU-55810', 'p3', 412], ['FR-20201', 'p10', 14600]]),
+}
+const sum = (id: string) => demoUploadRows[id].reduce((s, r) => s + r.premium, 0)
+export const demoUploads: InsurerUpload[] = [
+  { id: 'up-fid-ly', insurer_id: 'i1', period: lastYear, file_name: `fidelidade_${lastYear}.csv`, row_count: 3, total_premium: sum('up-fid-ly'), previous_total: null, summary: { coincide: 3 }, validated_at: `${lastYear}-15T10:00:00Z`, validated_by: 'u-admin' },
+  { id: 'up-zur-ly', insurer_id: 'i2', period: lastYear, file_name: `zurich_${lastYear}.xlsx`, row_count: 2, total_premium: sum('up-zur-ly'), previous_total: null, summary: { coincide: 2 }, validated_at: `${lastYear}-16T10:00:00Z`, validated_by: 'u-admin' },
 ]

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { isDemo, supabase } from '@/lib/supabase'
-import { CLAIM_CHECK_DAYS, type PendingMember, type Tenant, type Claim, type ClaimNote, type Client, type Insurer, type Lead, type Policy, type Profile, type TimesheetConfirmation, type TimesheetStatus } from '@/lib/types'
+import { CLAIM_CHECK_DAYS, type PendingMember, type Tenant, type Claim, type ClaimNote, type Client, type Insurer, type Lead, type Policy, type Profile, type TimesheetConfirmation, type TimesheetStatus, type ColumnMap, type InsurerColumnMap, type InsurerUpload, type InsurerUploadRow } from '@/lib/types'
 import { addDays, todayISO } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
 import { getMode, loadDb, saveDb } from './local'
@@ -23,6 +23,21 @@ interface DataState {
   timesheets: TimesheetConfirmation[]
   claims: Claim[]
   claimNotes: ClaimNote[]
+  /** Batimento (só a Direção vê). */
+  columnMaps: InsurerColumnMap[]
+  uploads: InsurerUpload[]
+}
+
+export interface ValidateUploadInput {
+  insurer_id: string
+  period: string
+  file_name: string
+  total_premium: number
+  previous_total: number | null
+  summary: InsurerUpload['summary']
+  rows: InsurerUploadRow[]
+  premiums: { policy_id: string; annual_premium: number }[]
+  leadIds: string[]
 }
 
 interface DataApi extends DataState {
@@ -41,12 +56,17 @@ interface DataApi extends DataState {
   addClaimNote: (claimId: string, body: string) => Promise<void>
   /** Direção: "sem novidades" — volta a avisar daqui a 3 dias. */
   snoozeClaim: (claimId: string) => Promise<void>
+  saveColumnMap: (insurerId: string, mapping: ColumnMap) => Promise<void>
+  /** Linhas de uma carga validada (usadas como base do ano seguinte). */
+  getUploadRows: (uploadId: string) => Promise<InsurerUploadRow[]>
+  /** Direção: grava a carga, atualiza prémios e confirma leads — numa transação. */
+  validateUpload: (input: ValidateUploadInput) => Promise<void>
   reload: () => Promise<void>
 }
 
 const DataContext = createContext<DataApi | null>(null)
 
-const empty: DataState = { loading: true, tenant: null, pendingMembers: [], profiles: [], insurers: [], clients: [], policies: [], leads: [], timesheets: [], claims: [], claimNotes: [] }
+const empty: DataState = { loading: true, tenant: null, pendingMembers: [], profiles: [], insurers: [], clients: [], policies: [], leads: [], timesheets: [], claims: [], claimNotes: [], columnMaps: [], uploads: [] }
 
 const uid = () => crypto.randomUUID()
 
@@ -79,10 +99,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
         timesheets: demoDb.timesheets.filter((t) => ids.has(t.client_id)),
         claims: demoDb.claims.filter((c) => ids.has(c.client_id)),
         claimNotes: demoDb.claimNotes.filter((n) => demoDb.claims.some((c) => c.id === n.claim_id && ids.has(c.client_id))),
+        columnMaps: mine ? demoDb.columnMaps : [],
+        uploads: mine ? demoDb.uploads : [],
       })
       return
     }
-    const [tenant, pending, profiles, insurers, clients, policies, leads, timesheets, claims, claimNotes] = await Promise.all([
+    const [tenant, pending, profiles, insurers, clients, policies, leads, timesheets, claims, claimNotes, columnMaps, uploads] = await Promise.all([
       supabase.from('tenants').select('id,name,slug,max_promoters').single(),
       supabase.from('pending_members').select('id,email,full_name,phone,role,created_at').order('created_at'),
       supabase.from('profiles').select('*').order('full_name'),
@@ -93,8 +115,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
       supabase.from('timesheet_confirmations').select('*'),
       supabase.from('claims').select('*').order('opened_at', { ascending: false }),
       supabase.from('claim_notes').select('*').order('created_at'),
+      supabase.from('insurer_column_maps').select('insurer_id,mapping,updated_at'),
+      supabase.from('insurer_uploads').select('*').order('period', { ascending: false }),
     ])
-    const err = [tenant, pending, profiles, insurers, clients, policies, leads, timesheets, claims, claimNotes].find((r) => r.error)?.error
+    const err = [tenant, pending, profiles, insurers, clients, policies, leads, timesheets, claims, claimNotes, columnMaps, uploads].find((r) => r.error)?.error
     if (err) throw err
     setState({
       loading: false,
@@ -108,6 +132,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
       timesheets: timesheets.data ?? [],
       claims: claims.data ?? [],
       claimNotes: claimNotes.data ?? [],
+      columnMaps: columnMaps.data ?? [],
+      uploads: (uploads.data ?? []).map((u) => ({ ...u, total_premium: Number(u.total_premium), previous_total: u.previous_total === null ? null : Number(u.previous_total) })),
     })
   }, [profile, demoDb])
 
@@ -306,6 +332,66 @@ export function DataProvider({ children }: { children: ReactNode }) {
           return
         }
         ensureOk(await sb.from('clients').update(patch).eq('id', id))
+        await load()
+      },
+
+      async saveColumnMap(insurerId, mapping) {
+        if (!sb) {
+          setDemoDb((db) => ({
+            ...db,
+            columnMaps: [...db.columnMaps.filter((m) => m.insurer_id !== insurerId), { insurer_id: insurerId, mapping, updated_at: new Date().toISOString() }],
+          }))
+          return
+        }
+        ensureOk(await sb.from('insurer_column_maps').upsert({ insurer_id: insurerId, mapping, updated_at: new Date().toISOString() }, { onConflict: 'tenant_id,insurer_id' }))
+        await load()
+      },
+
+      async getUploadRows(uploadId) {
+        if (!sb) return demoDb.uploadRows[uploadId] ?? []
+        const r = await sb.from('insurer_upload_rows').select('policy_number,nif,holder_name,line,premium,policy_id,status').eq('upload_id', uploadId)
+        ensureOk(r)
+        return (r.data ?? []).map((x) => ({ ...x, premium: Number(x.premium) })) as InsurerUploadRow[]
+      },
+
+      async validateUpload(input) {
+        if (profile?.role !== 'admin') throw new Error('Apenas a Direção pode validar o batimento.')
+        if (!sb) {
+          setDemoDb((db) => {
+            const old = db.uploads.find((u) => u.insurer_id === input.insurer_id && u.period === input.period)
+            const id = uid()
+            const uploadRows = { ...db.uploadRows, [id]: input.rows }
+            if (old) delete uploadRows[old.id]
+            const premiums = new Map(input.premiums.map((p) => [p.policy_id, p.annual_premium]))
+            const leadIds = new Set(input.leadIds)
+            return {
+              ...db,
+              uploads: [
+                {
+                  id, insurer_id: input.insurer_id, period: input.period, file_name: input.file_name, row_count: input.rows.length,
+                  total_premium: input.total_premium, previous_total: input.previous_total, summary: input.summary,
+                  validated_at: new Date().toISOString(), validated_by: profile.id,
+                },
+                ...db.uploads.filter((u) => u !== old),
+              ],
+              uploadRows,
+              policies: db.policies.map((p) => (premiums.has(p.id) ? { ...p, annual_premium: premiums.get(p.id)! } : p)),
+              leads: db.leads.map((l) => (leadIds.has(l.id) && l.stage === 'fechado_aguardando' ? { ...l, stage: 'confirmado' as const, follow_up_date: null } : l)),
+            }
+          })
+          return
+        }
+        ensureOk(
+          await sb.rpc('validate_insurer_upload', {
+            p_upload: {
+              insurer_id: input.insurer_id, period: input.period, file_name: input.file_name,
+              total_premium: input.total_premium, previous_total: input.previous_total, summary: input.summary,
+            },
+            p_rows: input.rows,
+            p_premiums: input.premiums,
+            p_leads: input.leadIds,
+          }),
+        )
         await load()
       },
 

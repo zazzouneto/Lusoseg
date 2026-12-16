@@ -138,3 +138,46 @@ export interface PendingMember {
   role: Role
   created_at: string
 }
+
+// ---------------- Batimento de listas das seguradoras ----------------
+/** Campos que a app precisa de ler da lista da seguradora. */
+export type BatField = 'policy_number' | 'premium' | 'nif' | 'holder_name' | 'line'
+/** Mapa campo → título da coluna no ficheiro da seguradora (guardado por seguradora). */
+export type ColumnMap = Partial<Record<BatField, string>>
+
+export interface InsurerColumnMap {
+  insurer_id: string
+  mapping: ColumnMap
+  updated_at: string
+}
+
+export interface BatSummary {
+  coincide: number
+  em_falta: number
+  nova: number
+  agravamentos: number
+  leads_confirmadas: number
+}
+
+export interface InsurerUpload {
+  id: string
+  insurer_id: string
+  period: string // YYYY-MM
+  file_name: string | null
+  row_count: number
+  total_premium: number
+  previous_total: number | null
+  summary: Partial<BatSummary>
+  validated_at: string
+  validated_by: string | null
+}
+
+export interface InsurerUploadRow {
+  policy_number: string
+  nif: string | null
+  holder_name: string | null
+  line: string | null
+  premium: number
+  policy_id: string | null
+  status: 'coincide' | 'nova'
+}

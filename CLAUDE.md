@@ -147,7 +147,7 @@ src/
 ├── data/store.tsx          # camada de dados única (Supabase + Realtime ou MODO DEMO)
 ├── data/demo.ts            # dados fictícios do modo demo
 ├── components/             # Layout (topo + faixa de destaque), Modal, Toast, WhatsApp, ui (Panel, Kpi, Avatar, DateChip, ProgressBar, Segmented)
-└── pages/                  # Dashboard, Clientes, Leads, Lembretes, FolhaPonto, Sinistros, Equipa, Batimento (Fase 2)
+└── pages/                  # Dashboard, Clientes, Leads, Lembretes, FolhaPonto, Sinistros, Equipa, Batimento
 ```
 
 ### Linguagem visual (família Impact Force: Vitapulse / Zazzou's Finance)
@@ -165,6 +165,13 @@ src/
 * `claims` (nº do processo único por mediadora, cliente, apólice, seguradora, estado `aberto`/`em_curso`/`encerrado`) + `claim_notes`.
 * **Aviso de 3 em 3 dias só para a Direção** (`next_check_date`): definido ao abrir (abertura + 3), reposto a hoje + 3 a cada nota ou "Sem novidades", limpo ao encerrar. Os promotores não veem o aviso.
 * Notas: só a Direção escreve (RLS); o promotor do cliente lê-as como "Observações da Direção". Promotor e Direção podem abrir sinistros.
+
+### Batimento de listas (implementado, só Direção)
+* `lib/batimento.ts`: leitura de CSV (`;`/`,`, UTF-8 ou Windows-1252) e `.xlsx` (`read-excel-file`, carregado só quando preciso), deteção da linha de títulos, sugestão do mapa de colunas por sinónimos e `reconcile()`.
+* Cruzamento: nº de apólice normalizado (só letras/dígitos, sem zeros à esquerda) e, em fallback, NIF do cliente (+ ramo). Grupos: coincide, em falta, nova (com lead `fechado_aguardando` por nº de proposta ou NIF), agravamento (filtros > 5/10/15%).
+* Referência do prémio e da faturação: lista validada do mesmo mês do ano anterior; sem ela, os prémios da carteira.
+* Mapa de colunas guardado por seguradora (`insurer_column_maps`). Validar chama `validate_insurer_upload` (transação): grava `insurer_uploads` + `insurer_upload_rows`, atualiza prémios e confirma leads. Apólices em falta não são anuladas automaticamente.
+* Planilhas de exemplo em `public/exemplos/` (Fidelidade CSV, Zurich XLSX) batem com os dados de exemplo; o demo tem as listas de Dez do ano anterior como base.
 
 ### Regras
 * **Segurança = RLS.** Esconder rotas no frontend é só UX; qualquer regra de acesso nova tem de existir em `supabase/schema.sql` e ser coberta em `supabase/tests/01_rls_test.sql`.
@@ -185,3 +192,4 @@ src/
 * Edição/remoção de clientes e apólices; ligação lead → cliente ao confirmar.
 * Integrar os protótipos HTML de `prototypes/` quando forem adicionados (comparar UI).
 * Code-splitting das páginas (bundle > 500 kB por causa do Recharts).
+* Batimento: testar com ficheiros reais de cada seguradora; criar cliente/apólice a partir de uma linha "nova".

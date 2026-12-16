@@ -19,7 +19,7 @@ const NAV = [
   { to: '/folha-ponto', label: 'Folha de Ponto' },
   { to: '/sinistros', label: 'Sinistros' },
   { to: '/equipa', label: 'Equipa', adminOnly: true },
-  { to: '/batimento', label: 'Batimento', adminOnly: true, roadmap: true },
+  { to: '/batimento', label: 'Batimento', adminOnly: true },
 ]
 
 export function Wordmark({ className = '', light = false }: { className?: string; light?: boolean }) {
@@ -109,7 +109,7 @@ export function Layout() {
           </div>
 
           <nav className="no-scrollbar -mx-1 mt-2 flex gap-1 overflow-x-auto px-1">
-            {nav.map(({ to, label, end, roadmap }) => (
+            {nav.map(({ to, label, end }) => (
               <NavLink
                 key={to}
                 to={to}
@@ -119,7 +119,6 @@ export function Layout() {
                 }
               >
                 {label}
-                {roadmap && <span className="rounded-full bg-amber-100 px-1.5 text-[10px] font-bold text-warn">F2</span>}
               </NavLink>
             ))}
           </nav>
