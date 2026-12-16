@@ -3,13 +3,27 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
 import { fileURLToPath, URL } from 'node:url'
+import { copyFileSync } from 'node:fs'
+
+// Caminho base: '/' (Vercel/Netlify) ou '/Lusoseg/' no GitHub Pages (definido no workflow).
+const base = process.env.VITE_BASE ?? '/'
 
 export default defineConfig({
+  base,
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
   },
   plugins: [
     react(),
+    // GitHub Pages não tem rewrites de SPA: 404.html = index.html para as rotas profundas funcionarem.
+    {
+      name: 'spa-404',
+      apply: 'build',
+      closeBundle() {
+        const dist = fileURLToPath(new URL('./dist', import.meta.url))
+        copyFileSync(`${dist}/index.html`, `${dist}/404.html`)
+      },
+    },
     tailwindcss(),
     VitePWA({
       registerType: 'autoUpdate',
@@ -22,14 +36,15 @@ export default defineConfig({
         theme_color: '#232B54',
         background_color: '#F3F5F9',
         display: 'standalone',
-        start_url: '/',
+        start_url: base,
+        scope: base,
         icons: [
           { src: 'icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' },
           { src: 'icon-maskable.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'maskable' },
         ],
       },
       workbox: {
-        navigateFallback: '/index.html',
+        navigateFallback: `${base}index.html`,
         // Nunca guardar em cache pedidos ao Supabase (dados sensíveis + realtime).
         runtimeCaching: [
           { urlPattern: /^https:\/\/.*\.supabase\.co\/.*/i, handler: 'NetworkOnly' },

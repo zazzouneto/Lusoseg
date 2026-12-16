@@ -29,7 +29,7 @@ export function Wordmark({ className = '', light = false }: { className?: string
 }
 
 export function Logo({ size = 'size-10' }: { size?: string }) {
-  return <img src="/icon.svg" alt="" className={`${size} rounded-full shadow-[0_0_0_2px_#fff,0_0_0_4px_#3B5199]`} />
+  return <img src={`${import.meta.env.BASE_URL}icon.svg`} alt="" className={`${size} rounded-full shadow-[0_0_0_2px_#fff,0_0_0_4px_#3B5199]`} />
 }
 
 /** Faixa de destaque (gradiente) com os números que importam, o olho e a ação principal. */

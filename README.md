@@ -55,6 +55,9 @@ Cobre: isolamento entre promotores e entre mediadoras, `promoter_id` forçado, a
 
 ## Deploy
 
+**GitHub Pages (demo):** cada push para `main` publica a app em modo demo via `.github/workflows/deploy-pages.yml` (caminho base `/<repo>/` através de `VITE_BASE`).
+
+
 Vercel ou Netlify a partir do GitHub: build `npm run build`, pasta `dist`, variáveis `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_SUPPORT_WHATSAPP`. Configurar rewrite de SPA (todas as rotas → `/index.html`).
 
 ## Estrutura
