@@ -1,6 +1,6 @@
 import { errMsg } from '@/lib/errors'
-import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { Eye, EyeOff, KeyRound, LogIn, RotateCcw, UserPlus } from 'lucide-react'
+import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { ChevronRight, Eye, EyeOff, KeyRound, LogIn, PlayCircle, RotateCcw, UserPlus } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { isDemo } from '@/lib/supabase'
 import { useToast } from '@/components/Toast'
@@ -51,6 +51,18 @@ export function Login() {
   const selected = users.find((u) => u.id === userId) ?? users[0]
 
   const loggedWithoutTenant = !isDemo && !!session && needsSetup
+  const [more, setMore] = useState(false)
+
+  // Link direto para clientes: /demo/?perfil=direcao ou ?perfil=promotor
+  useEffect(() => {
+    if (!isDemo) return
+    const perfil = new URLSearchParams(location.search).get('perfil')
+    if (!perfil) return
+    const p = loadDb('exemplo').profiles.find((x) => x.active && x.role === (perfil === 'promotor' ? 'promoter' : 'admin'))
+    history.replaceState(null, '', location.pathname)
+    if (p) demoSignIn('exemplo', p.id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
 
   async function run(fn: () => Promise<void>) {
     setBusy(true)
@@ -175,7 +187,7 @@ export function Login() {
 
   const activateCta = { label: busy ? 'A ativar…' : 'Ativar mediadora', icon: <KeyRound className="size-5" />, disabled: busy || !codeOk(code) || !name.trim() }
   let body: ReactNode
-  let cta: { label: string; icon: ReactNode; disabled: boolean }
+  let cta: { label: string; icon: ReactNode; disabled: boolean } | null
 
   if (loggedWithoutTenant) {
     body = (
@@ -220,36 +232,62 @@ export function Login() {
     )
     cta = { label: busy ? 'A criar…' : 'Criar conta', icon: <UserPlus className="size-5" />, disabled: busy }
   } else if (isDemo) {
+    const exemplo = loadDb('exemplo').profiles.filter((p) => p.active)
+    const admin = exemplo.find((p) => p.role === 'admin')
+    const promoter = exemplo.find((p) => p.role === 'promoter')
     body = (
       <>
-        <div className="flex justify-center">
-          <Segmented<DemoMode>
-            value={mode}
-            onChange={(m) => {
-              setModeState(m)
-              setUserId('')
-            }}
-            options={[
-              { id: 'exemplo', label: 'Com dados de exemplo' },
-              { id: 'zero', label: 'Começar do zero' },
-            ]}
-          />
+        <p className="rounded-2xl bg-[#FBEFE3] px-3 py-2 text-center text-xs font-semibold text-warn">
+          Demonstração · mediadora e clientes fictícios, guardados só neste aparelho
+        </p>
+        <div className="grid grid-cols-1 gap-2">
+          {admin && (
+            <QuickLogin
+              title="Entrar como Direção"
+              text="Toda a carteira, equipa e batimento"
+              onClick={() => demoSignIn('exemplo', admin.id)}
+            />
+          )}
+          {promoter && (
+            <QuickLogin
+              title="Entrar como Promotor"
+              text={`${promoter.full_name} · só vê os seus clientes e leads`}
+              onClick={() => demoSignIn('exemplo', promoter.id)}
+            />
+          )}
         </div>
-        <Field label="Utilizador">
-          <select className="input py-3" value={selected?.id ?? ''} onChange={(e) => setUserId(e.target.value)}>
-            {users.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.full_name} · {u.role === 'admin' ? 'Direção' : 'Promotor'}
-              </option>
-            ))}
-          </select>
-        </Field>
-        <Field label="Palavra-passe">
-          <input className="input py-3" type="password" placeholder="Na demonstração não é preciso" disabled />
-        </Field>
+        <button type="button" className="mx-auto block text-xs font-semibold text-graphite" onClick={() => setMore(!more)}>
+          {more ? 'Menos opções' : 'Mais opções (outros utilizadores, começar do zero)'}
+        </button>
+        {more && (
+          <>
+            <div className="flex justify-center">
+              <Segmented<DemoMode>
+                value={mode}
+                onChange={(m) => {
+                  setModeState(m)
+                  setUserId('')
+                }}
+                options={[
+                  { id: 'exemplo', label: 'Com dados de exemplo' },
+                  { id: 'zero', label: 'Começar do zero' },
+                ]}
+              />
+            </div>
+            <Field label="Utilizador">
+              <select className="input py-3" value={selected?.id ?? ''} onChange={(e) => setUserId(e.target.value)}>
+                {users.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.full_name} · {u.role === 'admin' ? 'Direção' : 'Promotor'}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          </>
+        )}
       </>
     )
-    cta = { label: 'Entrar', icon: <LogIn className="size-5" />, disabled: !selected }
+    cta = more ? { label: 'Entrar', icon: <LogIn className="size-5" />, disabled: !selected } : null
   } else {
     body = (
       <>
@@ -260,7 +298,7 @@ export function Login() {
     cta = { label: busy ? 'A entrar…' : 'Entrar', icon: <LogIn className="size-5" />, disabled: busy }
   }
 
-  const subtitle = loggedWithoutTenant || tab === 'ativar' ? 'Ativar a sua mediadora' : tab === 'convite' ? 'Aceitar convite' : 'Entre na sua conta'
+  const subtitle = loggedWithoutTenant || tab === 'ativar' ? 'Ativar a sua mediadora' : tab === 'convite' ? 'Aceitar convite' : isDemo ? 'Experimente a app com dados de exemplo' : 'Entre na sua conta'
 
   return (
     <div className="flex min-h-full flex-col bg-soft sm:items-center sm:justify-center sm:p-6">
@@ -287,9 +325,11 @@ export function Login() {
         <form onSubmit={submit} className="mt-5 space-y-4">
           {info && <p className="rounded-2xl bg-emerald-50 p-3 text-sm text-ok">{info}</p>}
           {body}
-          <button className="btn-primary w-full py-3 text-base" disabled={cta.disabled}>
-            {cta.icon} {cta.label}
-          </button>
+          {cta && (
+            <button className="btn-primary w-full py-3 text-base" disabled={cta.disabled}>
+              {cta.icon} {cta.label}
+            </button>
+          )}
         </form>
 
         {loggedWithoutTenant && (
@@ -298,7 +338,7 @@ export function Login() {
           </button>
         )}
 
-        {isDemo && tab === 'entrar' && (
+        {isDemo && tab === 'entrar' && more && (
           <div className="mt-5 space-y-2 text-center text-xs text-graphite">
             <p>
               {mode === 'zero'
@@ -320,10 +360,28 @@ export function Login() {
           </div>
         )}
 
+        {!isDemo && !loggedWithoutTenant && (
+          <a href={`${import.meta.env.BASE_URL}demo/`} className="mt-5 flex items-center justify-center gap-2 rounded-full border border-line py-2.5 text-sm font-semibold text-accent hover:border-accent">
+            <PlayCircle className="size-4" /> Ver demonstração
+          </a>
+        )}
+
         <p className="mt-auto pt-8 text-center text-xs text-graphite sm:mt-8 sm:pt-0">Lusoseg · desenvolvido por Impact Force</p>
       </div>
       <SupportWhatsAppButton />
     </div>
+  )
+}
+
+function QuickLogin({ title, text, onClick }: { title: string; text: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="flex w-full min-w-0 items-center gap-3 rounded-2xl bg-navy px-4 py-3 text-left text-white transition hover:bg-navy-hover">
+      <span className="min-w-0 flex-1">
+        <span className="block font-bold">{title}</span>
+        <span className="block truncate text-xs text-white/75">{text}</span>
+      </span>
+      <ChevronRight className="size-5 shrink-0" />
+    </button>
   )
 }
 

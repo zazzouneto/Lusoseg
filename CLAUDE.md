@@ -187,6 +187,7 @@ src/
 * **Painel Impact Force** (`/impact-force`, `pages/Plataforma.tsx`, `lib/platform.ts`): só para quem está em `platform_admins` (inserido à mão no SQL Editor; a app não consegue). Funções `platform_generate_code` (valida nome, identificador único, limite 1–500, emails), `platform_overview`, `platform_revoke_code`, `platform_set_max_promoters` — todas verificam `is_platform_admin()`. O dono não lê carteiras. A conta da Impact Force (zazzouneto@gmail.com) **não pertence a nenhuma mediadora** e vê apenas o painel (`PlataformaStandalone`); cada mediadora, incluindo a More Segurgal, é ativada pela sua própria Direção com um código gerado no painel. Na demo, a Direção faz de Impact Force e os códigos gerados ficam no aparelho.
 * `redeem_activation_code` recusa ativar a Direção com o email de um membro do plano (fica reservado para o convite).
 * `VITE_SUPABASE_URL` é normalizado (tira `/rest/v1` e barras finais).
+* **Demonstração para clientes:** `/Lusoseg/demo/` abre com botões de 1 clique "Entrar como Direção" / "Entrar como Promotor" (dados de exemplo; "Mais opções" mostra outros utilizadores e começar do zero). Links diretos `?perfil=direcao` e `?perfil=promotor`. O login real tem o botão "Ver demonstração".
 * Demo: código do piloto `LSG-SEGU-RGAL-2026` (More Segurgal + promotor Luiz) em `data/local.ts`. `VITE_FORCE_DEMO=1` força demo; o Pages publica a versão real em `/Lusoseg/` e a demo em `/Lusoseg/demo/`.
 
 ### Pendentes conhecidos (próximos passos)
