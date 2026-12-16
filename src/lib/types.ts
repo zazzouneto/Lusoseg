@@ -129,3 +129,12 @@ export const CLAIM_STATUS: Record<ClaimStatus, { label: string; tone: string }> 
 
 /** Intervalo do aviso de acompanhamento de sinistros (dias). */
 export const CLAIM_CHECK_DAYS = 3
+
+export interface PendingMember {
+  id: string
+  email: string
+  full_name: string
+  phone: string | null
+  role: Role
+  created_at: string
+}

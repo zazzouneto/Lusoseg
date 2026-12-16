@@ -175,11 +175,13 @@ src/
 * Textos da interface em **português europeu**; valores com `formatEUR`, datas `dd/mm/aaaa`.
 * NIF/NIPC: 9 dígitos (validado na BD e no formulário).
 * Sem variáveis `VITE_SUPABASE_*` a app arranca em **modo demo**: ecrã de login com escolha **"Com dados de exemplo"** ou **"Começar do zero"** e do utilizador. Os dados ficam no `localStorage` do aparelho (`data/local.ts`), separados por modo, com opção de repor.
-* Novos membros da equipa: em Supabase via Edge Function `supabase/functions/invite-member` (convite por email; validar e fazer deploy antes de produção).
+* **Ativação por código:** a Impact Force gera `LSG-XXXX-XXXX-XXXX` com `generate_activation_code(plano jsonb)` (só service role). O cliente usa-o em "Ativar código" (`redeem_activation_code`): cria a mediadora, a Direção (quem ativa), as seguradoras e os convites do plano (`members`). Uso único; `activation_codes` não tem políticas (invisível).
+* **Convites:** `pending_members` (só Direção, conta para o limite `max_promoters`). O convidado cria conta com o mesmo email ("Fui convidado") e `accept_invite()` cria o perfil. Sem Edge Functions.
+* Demo: código do piloto `LSG-SEGU-RGAL-2026` (More Segurgal + promotor Luiz) em `data/local.ts`. `VITE_FORCE_DEMO=1` força demo; o Pages publica a versão real em `/Lusoseg/` e a demo em `/Lusoseg/demo/`.
 
 ### Pendentes conhecidos (próximos passos)
-* Testar e publicar a Edge Function `invite-member` num projeto Supabase real.
-* Ler `tenants.max_promoters` e branding white-label da BD (hoje o ecrã Equipa usa o valor do demo).
+* Validar o fluxo de ativação/convites num projeto Supabase real.
+* Branding white-label (cores/logótipo) a partir da BD.
 * Edição/remoção de clientes e apólices; ligação lead → cliente ao confirmar.
 * Integrar os protótipos HTML de `prototypes/` quando forem adicionados (comparar UI).
 * Code-splitting das páginas (bundle > 500 kB por causa do Recharts).

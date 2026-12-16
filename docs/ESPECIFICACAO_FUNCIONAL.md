@@ -63,14 +63,18 @@ Multi-tenant: cada mediadora é um `tenant`; nenhum utilizador vê dados de outr
 - Lista de promotores com nº de clientes, leads e volume de carteira; ativar/desativar respeitando o limite.
 - Promotor desativado perde imediatamente o acesso (RLS).
 
-### 3.8 Transversal
+### 3.8 Ativação e convites
+- Cada compra recebe um código único `LSG-XXXX-XXXX-XXXX` com o plano (nome, limite de promotores, membros iniciais).
+- Quem ativa o código fica como Direção; os membros do plano ficam como convites pendentes.
+- A Direção convida novos membros em Equipa; o convidado cria conta com o mesmo email e entra na mediadora.
+
+### 3.9 Transversal
 - PWA instalável (Android, iOS, Desktop); sem cache de dados do Supabase no service worker.
 - Sincronização em tempo real (Supabase Realtime).
 - Botão flutuante de suporte WhatsApp Impact Force (+351 967 941 784).
 - Sem `alert()`/`confirm()` nativos.
 
 ## 4. Questões em aberto
-- Criação de contas de promotores: convite por email pela Direção (Edge Function) vs. criação manual pela Impact Force.
 - Importação inicial da carteira a partir dos Excel atuais (formato a receber).
 - Lembretes também para renovações de apólices (mês de renovação) além das leads?
 - Lista de ramos/produtos fechada ou configurável por mediadora?

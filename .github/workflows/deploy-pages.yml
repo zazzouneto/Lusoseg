@@ -1,6 +1,8 @@
 name: Deploy GitHub Pages
 
-# Cada push para main gera a build (modo demo) e publica-a no branch gh-pages.
+# Cada push para main gera duas builds e publica-as no branch gh-pages:
+#  - /<repo>/       versão real (Supabase, se os secrets VITE_SUPABASE_* existirem; senão modo demo)
+#  - /<repo>/demo/  demonstração sempre com dados locais no aparelho
 on:
   push:
     branches: [main]
@@ -23,10 +25,18 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      # Sem VITE_SUPABASE_* a app publica-se em modo demo (dados fictícios).
-      - run: npm run build
+      # Secrets em Settings → Secrets and variables → Actions. Sem eles a app arranca em modo demo.
+      - name: Build (versão real)
+        run: npm run build
         env:
           VITE_BASE: /${{ github.event.repository.name }}/
+          VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+      - name: Build (demonstração em /demo/)
+        run: npx vite build --outDir dist/demo --emptyOutDir
+        env:
+          VITE_BASE: /${{ github.event.repository.name }}/demo/
+          VITE_FORCE_DEMO: '1'
       - name: Publicar dist/ no branch gh-pages
         run: |
           cd dist

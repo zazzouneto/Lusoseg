@@ -1,9 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { isDemo, supabase } from '@/lib/supabase'
-import { CLAIM_CHECK_DAYS, type Claim, type ClaimNote, type Client, type Insurer, type Lead, type Policy, type Profile, type TimesheetConfirmation, type TimesheetStatus } from '@/lib/types'
+import { CLAIM_CHECK_DAYS, type PendingMember, type Tenant, type Claim, type ClaimNote, type Client, type Insurer, type Lead, type Policy, type Profile, type TimesheetConfirmation, type TimesheetStatus } from '@/lib/types'
 import { addDays, todayISO } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
-import * as demo from './demo'
 import { getMode, loadDb, saveDb } from './local'
 
 /**
@@ -13,6 +12,9 @@ import { getMode, loadDb, saveDb } from './local'
  */
 interface DataState {
   loading: boolean
+  tenant: Tenant | null
+  /** Convites por aceitar (só a Direção vê). */
+  pendingMembers: PendingMember[]
   profiles: Profile[]
   insurers: Insurer[]
   clients: Client[]
@@ -30,9 +32,10 @@ interface DataApi extends DataState {
   savePolicy: (policy: Omit<Policy, 'id' | 'active'>) => Promise<void>
   setTimesheetStatus: (clientId: string, period: string, status: TimesheetStatus) => Promise<void>
   setProfileActive: (id: string, active: boolean) => Promise<void>
-  /** Direção: novo membro da equipa (Supabase: convite por email via Edge Function `invite-member`). */
+  /** Direção: novo membro. Supabase: fica como convite pendente até a pessoa criar conta com esse email. */
   addMember: (m: { full_name: string; email: string; phone: string | null; role: 'admin' | 'promoter' }) => Promise<void>
   updateClient: (id: string, patch: Partial<Client>) => Promise<void>
+  cancelInvite: (id: string) => Promise<void>
   saveClaim: (claim: Partial<Claim> & { client_id: string; process_number: string }) => Promise<void>
   /** Só a Direção (RLS). Reagenda o aviso para daqui a 3 dias. */
   addClaimNote: (claimId: string, body: string) => Promise<void>
@@ -43,7 +46,7 @@ interface DataApi extends DataState {
 
 const DataContext = createContext<DataApi | null>(null)
 
-const empty: DataState = { loading: true, profiles: [], insurers: [], clients: [], policies: [], leads: [], timesheets: [], claims: [], claimNotes: [] }
+const empty: DataState = { loading: true, tenant: null, pendingMembers: [], profiles: [], insurers: [], clients: [], policies: [], leads: [], timesheets: [], claims: [], claimNotes: [] }
 
 const uid = () => crypto.randomUUID()
 
@@ -66,6 +69,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
       const ids = new Set(clients.map((c) => c.id))
       setState({
         loading: false,
+        tenant: demoDb.tenant,
+        pendingMembers: [],
         profiles: demoDb.profiles,
         insurers: demoDb.insurers,
         clients,
@@ -77,7 +82,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
       })
       return
     }
-    const [profiles, insurers, clients, policies, leads, timesheets, claims, claimNotes] = await Promise.all([
+    const [tenant, pending, profiles, insurers, clients, policies, leads, timesheets, claims, claimNotes] = await Promise.all([
+      supabase.from('tenants').select('id,name,slug,max_promoters').single(),
+      supabase.from('pending_members').select('id,email,full_name,phone,role,created_at').order('created_at'),
       supabase.from('profiles').select('*').order('full_name'),
       supabase.from('insurers').select('id,name').order('name'),
       supabase.from('clients').select('*').order('name'),
@@ -87,10 +94,12 @@ export function DataProvider({ children }: { children: ReactNode }) {
       supabase.from('claims').select('*').order('opened_at', { ascending: false }),
       supabase.from('claim_notes').select('*').order('created_at'),
     ])
-    const err = [profiles, insurers, clients, policies, leads, timesheets, claims, claimNotes].find((r) => r.error)?.error
+    const err = [tenant, pending, profiles, insurers, clients, policies, leads, timesheets, claims, claimNotes].find((r) => r.error)?.error
     if (err) throw err
     setState({
       loading: false,
+      tenant: tenant.data,
+      pendingMembers: pending.data ?? [],
       profiles: profiles.data ?? [],
       insurers: insurers.data ?? [],
       clients: clients.data ?? [],
@@ -272,17 +281,22 @@ export function DataProvider({ children }: { children: ReactNode }) {
       async addMember(m) {
         if (!sb) {
           const activeCount = demoDb.profiles.filter((p) => p.role === 'promoter' && p.active).length
-          if (m.role === 'promoter' && activeCount >= demo.demoTenant.max_promoters) {
-            throw new Error(`Limite de ${demo.demoTenant.max_promoters} promotores ativos atingido.`)
+          if (m.role === 'promoter' && activeCount >= demoDb.tenant.max_promoters) {
+            throw new Error(`Limite de ${demoDb.tenant.max_promoters} promotores do plano atingido.`)
           }
           setDemoDb((db) => ({
             ...db,
-            profiles: [...db.profiles, { id: uid(), tenant_id: demo.demoTenant.id, role: m.role, full_name: m.full_name, phone: m.phone, active: true }],
+            profiles: [...db.profiles, { id: uid(), tenant_id: db.tenant.id, role: m.role, full_name: m.full_name, phone: m.phone, active: true }],
           }))
           return
         }
-        const { error } = await sb.functions.invoke('invite-member', { body: m })
-        if (error) throw error
+        ensureOk(await sb.from('pending_members').insert({ email: m.email, full_name: m.full_name, phone: m.phone, role: m.role }))
+        await load()
+      },
+
+      async cancelInvite(id) {
+        if (!sb) return
+        ensureOk(await sb.from('pending_members').delete().eq('id', id))
         await load()
       },
 
@@ -298,8 +312,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
       async setProfileActive(id, active) {
         if (!sb) {
           const activeCount = demoDb.profiles.filter((p) => p.role === 'promoter' && p.active).length
-          if (active && activeCount >= demo.demoTenant.max_promoters) {
-            throw new Error(`Limite de ${demo.demoTenant.max_promoters} promotores ativos atingido.`)
+          if (active && activeCount >= demoDb.tenant.max_promoters) {
+            throw new Error(`Limite de ${demoDb.tenant.max_promoters} promotores do plano atingido.`)
           }
           setDemoDb((db) => ({ ...db, profiles: db.profiles.map((p) => (p.id === id ? { ...p, active } : p)) }))
           return

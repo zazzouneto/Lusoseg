@@ -350,8 +350,11 @@ declare
   v_limit  int;
   v_active int;
 begin
+  -- Funções de sistema (ativação / aceitar convite) já validaram as permissões.
+  if coalesce(current_setting('lusoseg.system', true), '') = 'on' then
+    null;
   -- Um promotor só pode mudar nome/telefone do próprio perfil.
-  if auth.uid() is not null and not public.is_admin() then
+  elsif auth.uid() is not null and not public.is_admin() then
     if tg_op = 'INSERT' then
       raise exception 'Apenas a Direção pode criar perfis.';
     end if;
@@ -363,7 +366,7 @@ begin
   end if;
 
   -- Admin nunca pode mover perfis para outra mediadora.
-  if auth.uid() is not null and public.is_admin() then
+  if coalesce(current_setting('lusoseg.system', true), '') <> 'on' and auth.uid() is not null and public.is_admin() then
     new.tenant_id := public.current_tenant_id();
   end if;
 
@@ -474,12 +477,184 @@ create policy claim_notes_admin_write on public.claim_notes for all to authentic
   with check (public.is_admin() and exists (select 1 from public.claims c where c.id = claim_id and c.tenant_id = public.current_tenant_id()));
 
 -- -----------------------------------------------------------------------------
+-- 5b. Ativação por código único (compra) + convites pendentes
+--
+--  Fluxo:
+--   1. A Impact Force gera um código com o plano comprado (service role):
+--        select public.generate_activation_code('{
+--          "tenant_name": "More Segurgal — Sociedade Mediação de Seguros",
+--          "slug": "segurgal", "max_promoters": 30,
+--          "members": [{"full_name": "Luiz", "email": "luiz@exemplo.pt", "role": "promoter"}]
+--        }'::jsonb);
+--   2. O cliente cria a conta (email + palavra-passe) e chama
+--        rpc('redeem_activation_code', { p_code, p_full_name })
+--      → cria a mediadora, torna-o Direção, carrega as seguradoras e
+--        deixa os membros do plano como convites pendentes.
+--   3. Cada membro convidado cria a conta com o email do convite e chama
+--        rpc('accept_invite') → fica com o perfil na mediadora certa.
+--  A Direção também cria convites pendentes no ecrã Equipa.
+-- -----------------------------------------------------------------------------
+create table if not exists public.activation_codes (
+  code         text primary key check (code ~ '^LSG-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$'),
+  plan         jsonb not null,                 -- tenant_name, slug, max_promoters, members[]
+  expires_at   timestamptz,
+  redeemed_at  timestamptz,
+  redeemed_by  uuid references auth.users (id) on delete set null,
+  tenant_id    uuid references public.tenants (id) on delete set null,
+  created_at   timestamptz not null default now()
+);
+-- Sem políticas: ninguém lê códigos diretamente, só através das funções abaixo.
+alter table public.activation_codes enable row level security;
+
+create table if not exists public.pending_members (
+  id          uuid primary key default gen_random_uuid(),
+  tenant_id   uuid not null references public.tenants (id) on delete cascade,
+  email       text not null check (email ~ '^[^@\s]+@[^@\s]+\.[^@\s]+$'),
+  full_name   text not null,
+  phone       text,
+  role        public.user_role not null default 'promoter',
+  created_by  uuid references public.profiles (id) on delete set null,
+  created_at  timestamptz not null default now(),
+  unique (tenant_id, email)
+);
+create unique index if not exists pending_members_email_idx on public.pending_members (lower(email));
+alter table public.pending_members enable row level security;
+
+drop policy if exists pending_admin_all on public.pending_members;
+create policy pending_admin_all on public.pending_members for all to authenticated
+  using (public.is_admin() and tenant_id = public.current_tenant_id())
+  with check (public.is_admin() and tenant_id = public.current_tenant_id());
+
+-- Convites contam para o limite de promotores do plano.
+create or replace function public.guard_pending_members()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare v_limit int; v_used int;
+begin
+  new.email := lower(trim(new.email));
+  if coalesce(current_setting('lusoseg.system', true), '') <> 'on' and auth.uid() is not null then
+    if not public.is_admin() then
+      raise insufficient_privilege using message = 'Apenas a Direção pode convidar.';
+    end if;
+    new.tenant_id := public.current_tenant_id();
+    new.created_by := auth.uid();
+  end if;
+  if exists (select 1 from auth.users u join public.profiles p on p.id = u.id where lower(u.email) = new.email) then
+    raise exception 'Este email já tem conta no Lusoseg.';
+  end if;
+  if new.role = 'promoter' then
+    select max_promoters into v_limit from public.tenants where id = new.tenant_id;
+    select (select count(*) from public.profiles where tenant_id = new.tenant_id and role = 'promoter' and active)
+         + (select count(*) from public.pending_members where tenant_id = new.tenant_id and role = 'promoter' and id <> new.id)
+      into v_used;
+    if v_used >= v_limit then
+      raise exception 'Limite de % promotores do plano atingido.', v_limit;
+    end if;
+  end if;
+  return new;
+end $$;
+
+drop trigger if exists pending_guard on public.pending_members;
+create trigger pending_guard before insert or update on public.pending_members
+  for each row execute function public.guard_pending_members();
+
+-- Gera um código novo (só service role / Impact Force).
+create or replace function public.generate_activation_code(p_plan jsonb, p_expires_at timestamptz default null)
+returns text language plpgsql security definer set search_path = public, extensions as $$
+declare
+  alphabet constant text := 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';  -- sem 0/O/1/I
+  v_code text;
+  i int;
+begin
+  if coalesce(p_plan->>'tenant_name', '') = '' or coalesce(p_plan->>'slug', '') = '' then
+    raise exception 'O plano precisa de tenant_name e slug.';
+  end if;
+  loop
+    v_code := 'LSG';
+    for i in 0..11 loop
+      if i % 4 = 0 then v_code := v_code || '-'; end if;
+      v_code := v_code || substr(alphabet, 1 + (get_byte(gen_random_bytes(1), 0) % length(alphabet)), 1);
+    end loop;
+    exit when not exists (select 1 from public.activation_codes where code = v_code);
+  end loop;
+  insert into public.activation_codes (code, plan, expires_at) values (v_code, p_plan, p_expires_at);
+  return v_code;
+end $$;
+revoke all on function public.generate_activation_code(jsonb, timestamptz) from public, authenticated, anon;
+
+-- Ativa a mediadora: quem chama torna-se Direção. Devolve o id da mediadora.
+create or replace function public.redeem_activation_code(p_code text, p_full_name text)
+returns uuid language plpgsql security definer set search_path = public as $$
+declare
+  v_row public.activation_codes;
+  v_tenant uuid;
+  m jsonb;
+begin
+  if auth.uid() is null then raise exception 'Inicie sessão primeiro.'; end if;
+  if exists (select 1 from public.profiles where id = auth.uid()) then
+    raise exception 'Esta conta já pertence a uma mediadora.';
+  end if;
+  select * into v_row from public.activation_codes where code = upper(trim(p_code)) for update;
+  if not found then raise exception 'Código de ativação inválido.'; end if;
+  if v_row.redeemed_at is not null then raise exception 'Este código já foi usado.'; end if;
+  if v_row.expires_at is not null and v_row.expires_at < now() then raise exception 'Este código expirou.'; end if;
+
+  perform set_config('lusoseg.system', 'on', true);
+
+  insert into public.tenants (name, slug, max_promoters)
+  values (v_row.plan->>'tenant_name', v_row.plan->>'slug', coalesce((v_row.plan->>'max_promoters')::int, 30))
+  returning id into v_tenant;
+
+  insert into public.profiles (id, tenant_id, role, full_name)
+  values (auth.uid(), v_tenant, 'admin', coalesce(nullif(trim(p_full_name), ''), 'Direção Geral'));
+
+  insert into public.insurers (tenant_id, name)
+  select v_tenant, s.name from (values ('Fidelidade'), ('Zurich'), ('Tranquilidade'), ('Allianz'),
+                                       ('Ageas'), ('Mapfre'), ('Prévoir')) as s(name);
+
+  for m in select * from jsonb_array_elements(coalesce(v_row.plan->'members', '[]'::jsonb)) loop
+    insert into public.pending_members (tenant_id, email, full_name, phone, role, created_by)
+    values (v_tenant, m->>'email', m->>'full_name', m->>'phone', coalesce(m->>'role', 'promoter')::public.user_role, auth.uid());
+  end loop;
+
+  update public.activation_codes set redeemed_at = now(), redeemed_by = auth.uid(), tenant_id = v_tenant
+   where code = v_row.code;
+
+  perform set_config('lusoseg.system', 'off', true);
+  return v_tenant;
+end $$;
+revoke all on function public.redeem_activation_code(text, text) from public, anon;
+grant execute on function public.redeem_activation_code(text, text) to authenticated;
+
+-- Membro convidado: aceita o convite que corresponde ao email da sua conta.
+create or replace function public.accept_invite()
+returns uuid language plpgsql security definer set search_path = public as $$
+declare v_inv public.pending_members; v_email text;
+begin
+  if auth.uid() is null then raise exception 'Inicie sessão primeiro.'; end if;
+  if exists (select 1 from public.profiles where id = auth.uid()) then
+    return (select tenant_id from public.profiles where id = auth.uid());
+  end if;
+  select lower(email) into v_email from auth.users where id = auth.uid();
+  select * into v_inv from public.pending_members where lower(email) = v_email limit 1;
+  if not found then raise exception 'Não há nenhum convite para este email.'; end if;
+
+  perform set_config('lusoseg.system', 'on', true);
+  delete from public.pending_members where id = v_inv.id;
+  insert into public.profiles (id, tenant_id, role, full_name, phone)
+  values (auth.uid(), v_inv.tenant_id, v_inv.role, v_inv.full_name, v_inv.phone);
+  perform set_config('lusoseg.system', 'off', true);
+  return v_inv.tenant_id;
+end $$;
+revoke all on function public.accept_invite() from public, anon;
+grant execute on function public.accept_invite() to authenticated;
+
+-- -----------------------------------------------------------------------------
 -- 6. Realtime (sincronização Desktop ↔ App Móvel). RLS aplica-se também aqui.
 -- -----------------------------------------------------------------------------
 do $$
 declare t text;
 begin
-  foreach t in array array['clients', 'policies', 'leads', 'timesheet_confirmations', 'profiles', 'claims', 'claim_notes'] loop
+  foreach t in array array['clients', 'policies', 'leads', 'timesheet_confirmations', 'profiles', 'claims', 'claim_notes', 'pending_members'] loop
     begin
       execute format('alter publication supabase_realtime add table public.%I', t);
     exception when duplicate_object then null;
@@ -489,23 +664,13 @@ begin
 end $$;
 
 -- -----------------------------------------------------------------------------
--- 7. Seed mínimo (executar uma vez, como service role / SQL Editor)
---    Depois: criar o utilizador da Direção em Authentication → Users e
---    inserir o perfil admin com o id devolvido (ver README).
+-- 7. Arranque de uma mediadora
+--    Já não se cria a mediadora à mão: gerar um código de ativação (secção 5b)
+--    e entregá-lo ao cliente. Exemplo do piloto (executar no SQL Editor):
+--
+--    select public.generate_activation_code('{
+--      "tenant_name": "More Segurgal — Sociedade Mediação de Seguros",
+--      "slug": "segurgal", "max_promoters": 30,
+--      "members": [{"full_name": "Luiz", "email": "<email do Luiz>", "role": "promoter"}]
+--    }'::jsonb);
 -- -----------------------------------------------------------------------------
-insert into public.tenants (name, slug, max_promoters)
-values ('More Segurgal — Sociedade Mediação de Seguros', 'segurgal', 30)
-on conflict (slug) do nothing;
-
-insert into public.insurers (tenant_id, name)
-select t.id, s.name
-from public.tenants t
-cross join (values ('Fidelidade'), ('Zurich'), ('Tranquilidade'), ('Allianz'),
-                   ('Ageas'), ('Mapfre'), ('Prévoir')) as s(name)
-where t.slug = 'segurgal'
-on conflict (tenant_id, name) do nothing;
-
--- Exemplo (substituir o UUID pelo do utilizador criado no Auth):
--- insert into public.profiles (id, tenant_id, role, full_name)
--- select '00000000-0000-0000-0000-000000000000', id, 'admin', 'Direção Geral'
--- from public.tenants where slug = 'segurgal';

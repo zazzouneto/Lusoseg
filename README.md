@@ -26,19 +26,31 @@ npm install
 npm run dev          # http://localhost:5173
 ```
 
-Sem `.env.local` a app abre em **modo demo** (dados fictícios em memória) com um seletor para ver a app como Direção ou como cada promotor.
+Sem `.env.local` a app abre em **modo demo** (dados guardados no aparelho): com dados de exemplo, do zero, ou ativando o código de demonstração do piloto `LSG-SEGU-RGAL-2026`.
 
-## Ligar ao Supabase
+## Ligar ao Supabase (sincronização entre aparelhos)
 
-1. Criar projeto em [supabase.com](https://supabase.com) (região UE, ex.: Frankfurt).
-2. SQL Editor → executar [`supabase/schema.sql`](./supabase/schema.sql). Cria tabelas, triggers, RLS, Realtime e o tenant `segurgal` com as seguradoras.
-3. Authentication → Users → criar o utilizador da Direção. Depois, no SQL Editor:
+Em modo demo os dados vivem só no aparelho. Com o Supabase ligado, Direção e promotores partilham a mesma base em tempo real, cada um com o seu login; não é preciso mais nenhuma configuração por aparelho.
+
+1. Criar projeto em [supabase.com](https://supabase.com) (região UE, ex.: Frankfurt) e guardar a palavra-passe da BD.
+2. **SQL Editor** → colar e executar [`supabase/schema.sql`](./supabase/schema.sql) (tabelas, triggers, RLS, Realtime, códigos de ativação e convites).
+3. **Authentication → Sign In / Providers → Email**: ativo. Para testar sem caixa de correio, desligar "Confirm email" (voltar a ligar em produção).
+4. **Authentication → URL Configuration**: Site URL `https://zazzouneto.github.io/Lusoseg/` e, em Redirect URLs, `https://zazzouneto.github.io/Lusoseg/**` (e `http://localhost:5173/**` para desenvolvimento).
+5. **Gerar o código de ativação** de cada mediadora (SQL Editor, só a Impact Force tem acesso):
    ```sql
-   insert into public.profiles (id, tenant_id, role, full_name)
-   select '<UUID do utilizador>', id, 'admin', 'Direção Geral' from public.tenants where slug = 'segurgal';
+   select public.generate_activation_code('{
+     "tenant_name": "More Segurgal — Sociedade Mediação de Seguros",
+     "slug": "segurgal",
+     "max_promoters": 30,
+     "members": [{ "full_name": "Luiz", "email": "luiz@exemplo.pt", "role": "promoter" }]
+   }'::jsonb);
    ```
-4. Repetir para cada promotor com `role = 'promoter'` (o limite de promotores ativos é validado pela BD).
-5. Copiar `.env.example` para `.env.local` e preencher `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` (Project Settings → API). **Nunca** usar a `service_role` no frontend.
+   Devolve `LSG-XXXX-XXXX-XXXX`, de uso único. Em `members` vai a configuração inicial comprada (pode ir vazio).
+6. **GitHub → Settings → Secrets and variables → Actions**: criar `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` (Project Settings → API; a chave *anon/publishable*, **nunca** a `service_role`). O próximo push para `main` publica a versão ligada.
+7. A Direção abre a app → **Ativar código** → código + nome + email + palavra-passe. Fica criada a mediadora, a conta da Direção, as seguradoras e os convites do plano.
+8. Cada promotor convidado abre a app → **Fui convidado** → cria conta com o email do convite e entra direto na sua carteira. A Direção pode convidar mais membros em **Equipa** (até ao limite do plano).
+
+Para desenvolvimento local: copiar `.env.example` para `.env.local` com as mesmas duas variáveis.
 
 ## Testar as regras de acesso (RLS)
 
@@ -51,11 +63,13 @@ psql -d lusotest -f supabase/schema.sql
 psql -d lusotest -f supabase/tests/01_rls_test.sql        # deve terminar só com NOTICE "OK ..."
 ```
 
-Cobre: isolamento entre promotores e entre mediadoras, sinistros (aviso de 3 dias, notas só da Direção), `promoter_id` forçado, apólices em clientes alheios, auto-promoção a admin, limite de promotores, carimbo da folha de ponto, etapas finais das leads e promotor desativado.
+Cobre: códigos de ativação (uso único, invisíveis, só a Impact Force gera), convites (email certo, limite do plano, promotor não convida), isolamento entre promotores e entre mediadoras, sinistros (aviso de 3 dias, notas só da Direção), `promoter_id` forçado, apólices em clientes alheios, auto-promoção a admin, limite de promotores, carimbo da folha de ponto, etapas finais das leads e promotor desativado.
 
 ## Deploy
 
-**GitHub Pages (demo):** cada push para `main` publica a app em modo demo via `.github/workflows/deploy-pages.yml` (caminho base `/<repo>/` através de `VITE_BASE`).
+**GitHub Pages:** cada push para `main` publica via `.github/workflows/deploy-pages.yml`:
+* `https://zazzouneto.github.io/Lusoseg/` — versão real (Supabase, se os secrets existirem; senão modo demo);
+* `https://zazzouneto.github.io/Lusoseg/demo/` — demonstração sempre local (`VITE_FORCE_DEMO=1`).
 
 
 Vercel ou Netlify a partir do GitHub: build `npm run build`, pasta `dist`, variáveis `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_SUPPORT_WHATSAPP`. Configurar rewrite de SPA (todas as rotas → `/index.html`).

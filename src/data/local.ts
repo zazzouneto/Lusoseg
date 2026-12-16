@@ -1,4 +1,4 @@
-import type { Claim, ClaimNote, Client, Insurer, Lead, Policy, Profile, TimesheetConfirmation } from '@/lib/types'
+import type { Claim, ClaimNote, Client, Insurer, Lead, Policy, Profile, Tenant, TimesheetConfirmation } from '@/lib/types'
 import * as demo from './demo'
 
 /**
@@ -9,6 +9,7 @@ import * as demo from './demo'
 export type DemoMode = 'exemplo' | 'zero'
 
 export interface LocalDb {
+  tenant: Tenant
   profiles: Profile[]
   insurers: Insurer[]
   clients: Client[]
@@ -28,12 +29,14 @@ export const setMode = (m: DemoMode) => localStorage.setItem(MODE_KEY, m)
 export function seed(m: DemoMode): LocalDb {
   if (m === 'zero') {
     return {
+      tenant: { ...demo.demoTenant, name: 'A sua mediadora' },
       profiles: [{ ...demo.demoProfiles[0] }],
       insurers: demo.demoInsurers,
       clients: [], policies: [], leads: [], timesheets: [], claims: [], claimNotes: [],
     }
   }
   return {
+    tenant: demo.demoTenant,
     profiles: demo.demoProfiles,
     insurers: demo.demoInsurers,
     clients: demo.demoClients,
@@ -57,3 +60,33 @@ export function loadDb(m: DemoMode = getMode()): LocalDb {
 
 export const saveDb = (m: DemoMode, db: LocalDb) => localStorage.setItem(dbKey(m), JSON.stringify(db))
 export const resetDb = (m: DemoMode) => localStorage.removeItem(dbKey(m))
+
+/**
+ * Códigos de ativação da DEMONSTRAÇÃO (em produção os códigos vivem no Supabase).
+ * O do piloto cria a More Segurgal com o promotor Luiz já na equipa.
+ */
+const DEMO_CODES: Record<string, { tenant: Tenant; members: { full_name: string; role: 'promoter' }[] }> = {
+  'LSG-SEGU-RGAL-2026': {
+    tenant: { id: 't1', name: 'More Segurgal — Sociedade Mediação de Seguros', slug: 'segurgal', max_promoters: 30 },
+    members: [{ full_name: 'Luiz', role: 'promoter' }],
+  },
+}
+export const DEMO_PILOT_CODE = 'LSG-SEGU-RGAL-2026'
+
+/** Ativa uma mediadora nova na base local 'zero'. Devolve o id da Direção criada. */
+export function activateDemo(code: string, adminName: string): string {
+  const plan = DEMO_CODES[code.trim().toUpperCase()]
+  if (!plan) throw new Error('Código de ativação inválido.')
+  const adminId = crypto.randomUUID()
+  const db: LocalDb = {
+    ...seed('zero'),
+    tenant: plan.tenant,
+    profiles: [
+      { id: adminId, tenant_id: plan.tenant.id, role: 'admin', full_name: adminName.trim() || 'Direção Geral', phone: null, active: true },
+      ...plan.members.map((m) => ({ id: crypto.randomUUID(), tenant_id: plan.tenant.id, role: m.role, full_name: m.full_name, phone: null, active: true })),
+    ],
+  }
+  saveDb('zero', db)
+  setMode('zero')
+  return adminId
+}

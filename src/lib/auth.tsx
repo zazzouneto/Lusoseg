@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useState, type ReactNode } from '
 import type { Session } from '@supabase/supabase-js'
 import { isDemo, supabase } from './supabase'
 import type { Profile } from './types'
-import { loadDb, setMode, type DemoMode } from '@/data/local'
+import { activateDemo, loadDb, setMode, type DemoMode } from '@/data/local'
 
 interface AuthApi {
   session: Session | null
@@ -10,8 +10,16 @@ interface AuthApi {
   loading: boolean
   signIn: (email: string, password: string) => Promise<void>
   signOut: () => Promise<void>
+  /** Criar conta (Supabase). Devolve true se já ficou com sessão (sem confirmação de email). */
+  signUp: (email: string, password: string) => Promise<boolean>
+  /** Conta autenticada mas sem mediadora: falta ativar um código ou ter convite. */
+  needsSetup: boolean
+  /** Ativa a mediadora com o código comprado; quem ativa fica como Direção. */
+  activate: (code: string, fullName: string) => Promise<void>
   /** Modo demo: entrar como um perfil da base local (exemplo ou zerada). */
   demoSignIn: (mode: DemoMode, profileId: string) => void
+  /** Modo demo: ativar uma mediadora nova com um código de demonstração. */
+  demoActivate: (code: string, fullName: string) => void
 }
 
 const AuthContext = createContext<AuthApi | null>(null)
@@ -27,6 +35,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [profile, setProfile] = useState<Profile | null>(restoreDemoProfile)
   const [loading, setLoading] = useState(!isDemo)
+  const [needsSetup, setNeedsSetup] = useState(false)
+  const [version, setVersion] = useState(0)
 
   useEffect(() => {
     if (!supabase) return
@@ -41,27 +51,56 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!supabase) return
+    const sb = supabase
     if (!session) {
       setProfile(null)
+      setNeedsSetup(false)
       return
     }
+    let cancelled = false
     setLoading(true)
-    supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', session.user.id)
-      .single()
-      .then(({ data }) => {
-        // Perfil inexistente ou desativado → sem acesso.
-        setProfile(data && data.active ? (data as Profile) : null)
-        setLoading(false)
-      })
-  }, [session])
+    ;(async () => {
+      const read = () => sb.from('profiles').select('*').eq('id', session.user.id).maybeSingle()
+      let { data } = await read()
+      if (!data) {
+        // Primeiro acesso de um membro convidado: aceita o convite do seu email.
+        const { error } = await sb.rpc('accept_invite')
+        if (!error) data = (await read()).data
+      }
+      if (cancelled) return
+      // Perfil desativado → sem acesso.
+      setProfile(data && data.active ? (data as Profile) : null)
+      setNeedsSetup(!data)
+      setLoading(false)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [session, version])
 
   const api: AuthApi = {
     session,
     profile,
     loading,
+    needsSetup,
+    async signUp(email, password) {
+      if (!supabase) return false
+      const { data, error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + import.meta.env.BASE_URL } })
+      if (error) throw error
+      return !!data.session
+    },
+    async activate(code, fullName) {
+      if (!supabase) return
+      const { error } = await supabase.rpc('redeem_activation_code', { p_code: code.trim().toUpperCase(), p_full_name: fullName })
+      if (error) throw error
+      setVersion((v) => v + 1)
+    },
+    demoActivate(code, fullName) {
+      const id = activateDemo(code, fullName)
+      const p = loadDb('zero').profiles.find((x) => x.id === id)!
+      sessionStorage.setItem(SESSION_KEY, p.id)
+      setProfile(p)
+    },
     async signIn(email, password) {
       if (!supabase) return
       const { error } = await supabase.auth.signInWithPassword({ email, password })

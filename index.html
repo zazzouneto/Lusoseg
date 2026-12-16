@@ -15,6 +15,13 @@
       rel="stylesheet"
     />
     <title>Lusoseg</title>
+    <script>
+      // GitHub Pages só tem um 404.html (o da versão real): um refresh dentro de /demo/ volta à demonstração.
+      ;(function () {
+        var base = '%BASE_URL%'
+        if (!/\/demo\/$/.test(base) && location.pathname.indexOf(base + 'demo/') === 0) location.replace(base + 'demo/')
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

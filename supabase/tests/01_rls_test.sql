@@ -1,5 +1,7 @@
 \set ON_ERROR_STOP 1
--- second tenant to check isolation
+-- mediadoras de teste
+insert into tenants (name, slug, max_promoters) values ('More Segurgal', 'segurgal', 30);
+insert into insurers (tenant_id, name) select id, 'Fidelidade' from tenants where slug='segurgal';
 insert into tenants (name, slug, max_promoters) values ('Outra', 'outra', 1);
 insert into auth.users values ('a0000000-0000-0000-0000-000000000001'),('b0000000-0000-0000-0000-000000000001'),('b0000000-0000-0000-0000-000000000002'),('c0000000-0000-0000-0000-000000000001'),('c0000000-0000-0000-0000-000000000002');
 insert into profiles (id, tenant_id, role, full_name) select 'a0000000-0000-0000-0000-000000000001', id, 'admin', 'Admin' from tenants where slug='segurgal';
@@ -94,4 +96,81 @@ do $$ begin assert (select count(*) from clients) = 0, 'inativo nao ve nada'; ra
 -- P1 lê a nota da Direção no seu sinistro
 set request.jwt.claim.sub = 'b0000000-0000-0000-0000-000000000001';
 do $$ begin assert (select count(*) from claim_notes) = 1, 'P1 le a nota da direcao'; raise notice 'OK promotor lê observações'; end $$;
+reset role;
+
+-- ===================== Ativação por código e convites =====================
+insert into auth.users (id, email) values
+  ('d0000000-0000-0000-0000-000000000001', 'dono@nova.pt'),
+  ('d0000000-0000-0000-0000-000000000002', 'luiz@nova.pt'),
+  ('d0000000-0000-0000-0000-000000000003', 'intruso@x.pt');
+select set_config('test.code', public.generate_activation_code('{"tenant_name":"Nova Mediadora","slug":"nova","max_promoters":2,"members":[{"full_name":"Luiz","email":"Luiz@Nova.pt","role":"promoter"}]}'::jsonb), false);
+do $$ begin assert current_setting('test.code') ~ '^LSG-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$'; raise notice 'OK código gerado %', current_setting('test.code'); end $$;
+
+set role authenticated;
+-- sem acesso direto à tabela de códigos
+set request.jwt.claim.sub = 'd0000000-0000-0000-0000-000000000003';
+do $$ begin assert (select count(*) from activation_codes) = 0; raise notice 'OK códigos invisíveis'; end $$;
+do $$ begin
+  perform public.generate_activation_code('{"tenant_name":"x","slug":"x"}'::jsonb);
+  raise exception 'FAIL authenticated gerou código';
+exception when insufficient_privilege then raise notice 'OK só a Impact Force gera códigos'; end $$;
+do $$ begin
+  perform public.redeem_activation_code('LSG-AAAA-BBBB-CCCC', 'X');
+  raise exception 'FAIL código inválido aceite';
+exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'OK código inválido: %', sqlerrm; end $$;
+-- Luiz não consegue aceitar antes da ativação
+set request.jwt.claim.sub = 'd0000000-0000-0000-0000-000000000002';
+do $$ begin
+  perform public.accept_invite();
+  raise exception 'FAIL convite inexistente aceite';
+exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'OK sem convite ainda'; end $$;
+-- Dono ativa
+set request.jwt.claim.sub = 'd0000000-0000-0000-0000-000000000001';
+select public.redeem_activation_code(lower(current_setting('test.code')), 'Ana Dona');
+do $$ begin
+  assert public.is_admin(), 'dono é Direção';
+  assert (select name from tenants) = 'Nova Mediadora';
+  assert (select max_promoters from tenants) = 2;
+  assert (select count(*) from insurers) = 7;
+  assert (select count(*) from pending_members) = 1 and (select email from pending_members) = 'luiz@nova.pt';
+  assert (select count(*) from clients) = 0, 'mediadora nova sem dados de outras';
+  raise notice 'OK ativação cria mediadora, Direção, seguradoras e convite do Luiz';
+end $$;
+-- código não reutilizável
+set request.jwt.claim.sub = 'd0000000-0000-0000-0000-000000000003';
+do $$ begin
+  perform public.redeem_activation_code(current_setting('test.code'), 'Intruso');
+  raise exception 'FAIL código reutilizado';
+exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'OK código usado uma vez: %', sqlerrm; end $$;
+-- intruso não aceita convite do Luiz
+do $$ begin
+  perform public.accept_invite();
+  raise exception 'FAIL intruso aceitou';
+exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'OK convite só para o email certo'; end $$;
+-- Luiz aceita
+set request.jwt.claim.sub = 'd0000000-0000-0000-0000-000000000002';
+select public.accept_invite();
+do $$ begin
+  assert (select role from profiles where id = 'd0000000-0000-0000-0000-000000000002') = 'promoter';
+  assert (select count(*) from pending_members) = 0;
+  raise notice 'OK Luiz entrou como promotor';
+end $$;
+-- Dono convida mais um (limite 2: Luiz + 1)
+set request.jwt.claim.sub = 'd0000000-0000-0000-0000-000000000001';
+insert into pending_members (email, full_name) values ('rui@nova.pt', 'Rui');
+do $$ begin
+  insert into pending_members (email, full_name) values ('sara@nova.pt', 'Sara');
+  raise exception 'FAIL limite do plano';
+exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'OK limite inclui convites: %', sqlerrm; end $$;
+do $$ begin assert (select tenant_id from pending_members where email='rui@nova.pt') = public.current_tenant_id(); end $$;
+-- promotor não vê nem cria convites
+set request.jwt.claim.sub = 'd0000000-0000-0000-0000-000000000002';
+do $$ begin assert (select count(*) from pending_members) = 0; raise notice 'OK promotor não vê convites'; end $$;
+do $$ begin
+  insert into pending_members (email, full_name) values ('x@nova.pt', 'X');
+  raise exception 'FAIL promotor convidou';
+exception when insufficient_privilege then raise notice 'OK promotor não convida'; end $$;
+-- Direção da Segurgal não vê convites da Nova
+set request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000001';
+do $$ begin assert (select count(*) from pending_members) = 0; raise notice 'OK convites isolados por mediadora'; end $$;
 reset role;

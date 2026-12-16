@@ -7,6 +7,7 @@ import { copyFileSync } from 'node:fs'
 
 // Caminho base: '/' (Vercel/Netlify) ou '/Lusoseg/' no GitHub Pages (definido no workflow).
 const base = process.env.VITE_BASE ?? '/'
+let outDir = 'dist'
 
 export default defineConfig({
   base,
@@ -19,9 +20,11 @@ export default defineConfig({
     {
       name: 'spa-404',
       apply: 'build',
+      configResolved(c) {
+        outDir = c.build.outDir
+      },
       closeBundle() {
-        const dist = fileURLToPath(new URL('./dist', import.meta.url))
-        copyFileSync(`${dist}/index.html`, `${dist}/404.html`)
+        copyFileSync(`${outDir}/index.html`, `${outDir}/404.html`)
       },
     },
     tailwindcss(),
@@ -45,6 +48,8 @@ export default defineConfig({
       },
       workbox: {
         navigateFallback: `${base}index.html`,
+        // A cópia de demonstração vive em <base>demo/ com o seu próprio service worker.
+        navigateFallbackDenylist: [/\/demo\//],
         // Nunca guardar em cache pedidos ao Supabase (dados sensíveis + realtime).
         runtimeCaching: [
           { urlPattern: /^https:\/\/.*\.supabase\.co\/.*/i, handler: 'NetworkOnly' },
