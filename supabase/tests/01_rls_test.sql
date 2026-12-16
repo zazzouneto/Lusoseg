@@ -174,3 +174,50 @@ exception when insufficient_privilege then raise notice 'OK promotor não convid
 set request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000001';
 do $$ begin assert (select count(*) from pending_members) = 0; raise notice 'OK convites isolados por mediadora'; end $$;
 reset role;
+
+-- ===================== Batimento de listas =====================
+insert into leads (tenant_id, promoter_id, name, stage, proposal_number, follow_up_date)
+select tenant_id, promoter_id, 'Lead aguardando', 'fechado_aguardando', 'AP-NOVA-1', current_date + 5 from clients where name = 'Cliente P1';
+set role authenticated;
+set request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000001';
+insert into insurer_column_maps (insurer_id, mapping)
+select id, '{"policy_number":"Apólice","premium":"Prémio"}'::jsonb from insurers where name = 'Fidelidade' and tenant_id = public.current_tenant_id();
+select public.validate_insurer_upload(
+  jsonb_build_object('insurer_id', (select id from insurers where name='Fidelidade' and tenant_id = public.current_tenant_id()), 'period', '2026-12', 'file_name', 'fid.csv', 'total_premium', 220, 'previous_total', 100, 'summary', '{"coincide":1,"nova":1}'::jsonb),
+  jsonb_build_array(
+    jsonb_build_object('policy_number', 'AP-Cliente P1', 'premium', 120, 'status', 'coincide', 'policy_id', (select id from policies where policy_number = 'AP-Cliente P1')),
+    jsonb_build_object('policy_number', 'AP-NOVA-1', 'premium', 100, 'status', 'nova')),
+  jsonb_build_array(jsonb_build_object('policy_id', (select id from policies where policy_number = 'AP-Cliente P1'), 'annual_premium', 120)),
+  array(select id from leads where name = 'Lead aguardando'));
+do $$ begin
+  assert (select count(*) from insurer_uploads) = 1, 'upload gravado';
+  assert (select count(*) from insurer_upload_rows) = 2, 'linhas gravadas';
+  assert (select annual_premium from policies where policy_number = 'AP-Cliente P1') = 120, 'prémio atualizado';
+  assert (select stage from leads where name = 'Lead aguardando') = 'confirmado', 'lead confirmada';
+  assert (select follow_up_date from leads where name = 'Lead aguardando') is null, 'follow-up limpo';
+  assert (select tenant_id from insurer_uploads) = public.current_tenant_id(), 'tenant do upload';
+  raise notice 'OK batimento validado: prémios, lead confirmada e carga gravada';
+end $$;
+-- recarregar o mesmo mês substitui
+select public.validate_insurer_upload(
+  jsonb_build_object('insurer_id', (select id from insurers where name='Fidelidade' and tenant_id = public.current_tenant_id()), 'period', '2026-12', 'file_name', 'fid2.csv', 'total_premium', 120),
+  jsonb_build_array(jsonb_build_object('policy_number', 'AP-Cliente P1', 'premium', 120, 'status', 'coincide')), '[]'::jsonb, '{}'::uuid[]);
+do $$ begin
+  assert (select count(*) from insurer_uploads) = 1 and (select file_name from insurer_uploads) = 'fid2.csv', 'substituído';
+  assert (select count(*) from insurer_upload_rows) = 1, 'linhas antigas apagadas';
+  raise notice 'OK mesmo mês substitui a carga anterior';
+end $$;
+-- promotor não vê nem valida
+set request.jwt.claim.sub = 'b0000000-0000-0000-0000-000000000001';
+do $$ begin
+  assert (select count(*) from insurer_uploads) = 0 and (select count(*) from insurer_upload_rows) = 0 and (select count(*) from insurer_column_maps) = 0;
+  raise notice 'OK promotor não vê o batimento';
+end $$;
+do $$ begin
+  perform public.validate_insurer_upload('{"period":"2026-11"}'::jsonb, '[]'::jsonb, '[]'::jsonb, '{}'::uuid[]);
+  raise exception 'FAIL promotor validou';
+exception when insufficient_privilege then raise notice 'OK promotor não valida batimento'; end $$;
+-- outra mediadora não vê
+set request.jwt.claim.sub = 'd0000000-0000-0000-0000-000000000001';
+do $$ begin assert (select count(*) from insurer_uploads) = 0; raise notice 'OK batimento isolado por mediadora'; end $$;
+reset role;

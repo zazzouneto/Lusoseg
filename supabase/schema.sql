@@ -649,12 +649,130 @@ revoke all on function public.accept_invite() from public, anon;
 grant execute on function public.accept_invite() to authenticated;
 
 -- -----------------------------------------------------------------------------
+-- 5c. Batimento de listas das seguradoras (só Direção)
+--  Fluxo: a Direção carrega o CSV/Excel mensal de uma seguradora, mapeia as
+--  colunas (guardado por seguradora), a app cruza com a carteira e mostra
+--  coincidentes, em falta, novas e agravamentos. Ao validar, a função
+--  validate_insurer_upload grava a carga (base do ano seguinte), atualiza os
+--  prémios e confirma as leads "Fechado (Aguardando Lista)" — numa transação.
+-- -----------------------------------------------------------------------------
+create table if not exists public.insurer_column_maps (
+  tenant_id   uuid not null references public.tenants (id) on delete cascade,
+  insurer_id  uuid not null references public.insurers (id) on delete cascade,
+  mapping     jsonb not null,               -- { "policy_number": "Apólice", "premium": "Prémio Total (€)", ... }
+  updated_at  timestamptz not null default now(),
+  primary key (tenant_id, insurer_id)
+);
+
+create table if not exists public.insurer_uploads (
+  id              uuid primary key default gen_random_uuid(),
+  tenant_id       uuid not null references public.tenants (id) on delete cascade,
+  insurer_id      uuid not null references public.insurers (id) on delete cascade,
+  period          text not null check (period ~ '^\d{4}-(0[1-9]|1[0-2])$'),   -- YYYY-MM
+  file_name       text,
+  row_count       integer not null default 0,
+  total_premium   numeric(14,2) not null default 0,
+  previous_total  numeric(14,2),                                            -- mesmo mês do ano anterior
+  summary         jsonb not null default '{}'::jsonb,                       -- contagens por grupo
+  validated_by    uuid references public.profiles (id) on delete set null,
+  validated_at    timestamptz not null default now(),
+  unique (tenant_id, insurer_id, period)
+);
+
+create table if not exists public.insurer_upload_rows (
+  id             uuid primary key default gen_random_uuid(),
+  tenant_id      uuid not null references public.tenants (id) on delete cascade,
+  upload_id      uuid not null references public.insurer_uploads (id) on delete cascade,
+  policy_number  text not null,
+  nif            text,
+  holder_name    text,
+  line           text,
+  premium        numeric(12,2) not null default 0,
+  policy_id      uuid references public.policies (id) on delete set null,
+  status         text not null check (status in ('coincide', 'nova'))
+);
+create index if not exists insurer_upload_rows_upload_idx on public.insurer_upload_rows (upload_id);
+
+drop trigger if exists column_maps_owner on public.insurer_column_maps;
+create trigger column_maps_owner before insert or update on public.insurer_column_maps
+  for each row execute function public.enforce_tenant_and_owner();
+drop trigger if exists uploads_owner on public.insurer_uploads;
+create trigger uploads_owner before insert or update on public.insurer_uploads
+  for each row execute function public.enforce_tenant_and_owner();
+drop trigger if exists upload_rows_owner on public.insurer_upload_rows;
+create trigger upload_rows_owner before insert or update on public.insurer_upload_rows
+  for each row execute function public.enforce_tenant_and_owner();
+
+alter table public.insurer_column_maps enable row level security;
+alter table public.insurer_uploads     enable row level security;
+alter table public.insurer_upload_rows enable row level security;
+
+drop policy if exists column_maps_admin on public.insurer_column_maps;
+create policy column_maps_admin on public.insurer_column_maps for all to authenticated
+  using (public.is_admin() and tenant_id = public.current_tenant_id())
+  with check (public.is_admin() and tenant_id = public.current_tenant_id());
+drop policy if exists uploads_admin on public.insurer_uploads;
+create policy uploads_admin on public.insurer_uploads for all to authenticated
+  using (public.is_admin() and tenant_id = public.current_tenant_id())
+  with check (public.is_admin() and tenant_id = public.current_tenant_id());
+drop policy if exists upload_rows_admin on public.insurer_upload_rows;
+create policy upload_rows_admin on public.insurer_upload_rows for all to authenticated
+  using (public.is_admin() and tenant_id = public.current_tenant_id())
+  with check (public.is_admin() and tenant_id = public.current_tenant_id());
+
+-- Validação do batimento. security invoker: corre com as permissões (RLS) de quem chama.
+--  p_upload   { insurer_id, period, file_name, total_premium, previous_total, summary }
+--  p_rows     [{ policy_number, nif, holder_name, line, premium, policy_id, status }]
+--  p_premiums [{ policy_id, annual_premium }]   prémios a atualizar na carteira
+--  p_leads    ids das leads a passar a "Confirmado na Seguradora"
+create or replace function public.validate_insurer_upload(p_upload jsonb, p_rows jsonb, p_premiums jsonb, p_leads uuid[])
+returns uuid language plpgsql security invoker set search_path = public as $$
+declare v_id uuid;
+begin
+  if not public.is_admin() then
+    raise exception 'Apenas a Direção pode validar o batimento.' using errcode = 'insufficient_privilege';
+  end if;
+
+  -- Recarregar o mesmo mês substitui a carga anterior.
+  delete from public.insurer_uploads
+   where tenant_id = public.current_tenant_id()
+     and insurer_id = (p_upload->>'insurer_id')::uuid
+     and period = p_upload->>'period';
+
+  insert into public.insurer_uploads (insurer_id, period, file_name, row_count, total_premium, previous_total, summary, validated_by)
+  values ((p_upload->>'insurer_id')::uuid, p_upload->>'period', p_upload->>'file_name',
+          jsonb_array_length(coalesce(p_rows, '[]'::jsonb)),
+          coalesce((p_upload->>'total_premium')::numeric, 0),
+          (p_upload->>'previous_total')::numeric,
+          coalesce(p_upload->'summary', '{}'::jsonb), auth.uid())
+  returning id into v_id;
+
+  insert into public.insurer_upload_rows (upload_id, policy_number, nif, holder_name, line, premium, policy_id, status)
+  select v_id, r->>'policy_number', r->>'nif', r->>'holder_name', r->>'line',
+         coalesce((r->>'premium')::numeric, 0), (r->>'policy_id')::uuid, r->>'status'
+    from jsonb_array_elements(coalesce(p_rows, '[]'::jsonb)) r;
+
+  update public.policies p
+     set annual_premium = (x->>'annual_premium')::numeric
+    from jsonb_array_elements(coalesce(p_premiums, '[]'::jsonb)) x
+   where p.id = (x->>'policy_id')::uuid;
+
+  update public.leads
+     set stage = 'confirmado'
+   where id = any(coalesce(p_leads, '{}'::uuid[])) and stage = 'fechado_aguardando';
+
+  return v_id;
+end $$;
+revoke all on function public.validate_insurer_upload(jsonb, jsonb, jsonb, uuid[]) from public, anon;
+grant execute on function public.validate_insurer_upload(jsonb, jsonb, jsonb, uuid[]) to authenticated;
+
+-- -----------------------------------------------------------------------------
 -- 6. Realtime (sincronização Desktop ↔ App Móvel). RLS aplica-se também aqui.
 -- -----------------------------------------------------------------------------
 do $$
 declare t text;
 begin
-  foreach t in array array['clients', 'policies', 'leads', 'timesheet_confirmations', 'profiles', 'claims', 'claim_notes', 'pending_members'] loop
+  foreach t in array array['clients', 'policies', 'leads', 'timesheet_confirmations', 'profiles', 'claims', 'claim_notes', 'pending_members', 'insurer_uploads'] loop
     begin
       execute format('alter publication supabase_realtime add table public.%I', t);
     exception when duplicate_object then null;
