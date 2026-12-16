@@ -14,7 +14,7 @@ interface AuthApi {
   signUp: (email: string, password: string) => Promise<boolean>
   /** Conta autenticada mas sem mediadora: falta ativar um código ou ter convite. */
   needsSetup: boolean
-  /** Dono da plataforma (Impact Force): vê o painel de códigos. Na demo, a Direção faz este papel. */
+  /** Dono da plataforma (Impact Force): vê o painel de códigos. Nunca na demonstração. */
   isPlatformAdmin: boolean
   /** Ativa a mediadora com o código comprado; quem ativa fica como Direção. */
   activate: (code: string, fullName: string) => Promise<void>
@@ -89,7 +89,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     profile,
     loading,
     needsSetup,
-    isPlatformAdmin: isDemo ? profile?.role === 'admin' : platformAdmin,
+    // O painel de licenças nunca aparece na demonstração.
+    isPlatformAdmin: isDemo ? false : platformAdmin,
     async signUp(email, password) {
       if (!supabase) return false
       const { data, error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + import.meta.env.BASE_URL } })
