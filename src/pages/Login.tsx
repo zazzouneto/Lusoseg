@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useAuth } from '@/lib/auth'
 import { useToast } from '@/components/Toast'
-import { Wordmark } from '@/components/Layout'
+import { Logo, Wordmark } from '@/components/Layout'
 import { SupportWhatsAppButton } from '@/components/WhatsAppButton'
 
 export function Login() {
@@ -26,10 +26,11 @@ export function Login() {
   const blocked = session && !profile && !loading
 
   return (
-    <div className="flex min-h-full items-center justify-center bg-gradient-to-br from-navy to-accent p-4">
-      <form onSubmit={submit} className="card w-full max-w-sm space-y-4 p-8">
-        <div className="text-center">
-          <Wordmark className="text-3xl text-navy" />
+    <div className="flex min-h-full items-center justify-center bg-soft p-4">
+      <form onSubmit={submit} className="card w-full max-w-sm space-y-4 rounded-[22px] p-8">
+        <div className="flex flex-col items-center text-center">
+          <Logo size="size-20" />
+          <Wordmark className="mt-4 text-3xl" />
           <p className="mt-1 text-sm text-graphite">CRM para Mediadoras de Seguros</p>
         </div>
         {blocked && (

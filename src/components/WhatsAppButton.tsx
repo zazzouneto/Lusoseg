@@ -11,16 +11,25 @@ export function SupportWhatsAppButton() {
       rel="noreferrer"
       aria-label="Suporte Impact Force via WhatsApp"
       title="Suporte Impact Force"
-      className="fixed bottom-20 right-4 z-40 flex size-14 items-center justify-center rounded-full bg-ok text-white shadow-lg transition hover:scale-105 lg:bottom-6 lg:right-6"
+      className="fixed bottom-5 right-5 z-40 grid size-16 place-items-center rounded-full bg-white shadow-[0_8px_26px_rgba(0,0,0,.2)] transition hover:scale-105"
     >
-      <MessageCircle className="size-7" />
+      <span className="grid size-12 place-items-center rounded-full bg-ok text-white">
+        <MessageCircle className="size-6" />
+      </span>
     </a>
   )
 }
 
-/** Botão inline para abrir conversa com um cliente/lead. */
-export function WhatsAppAction({ phone, text, label = 'WhatsApp' }: { phone: string | null; text?: string; label?: string }) {
+/** Botão para abrir conversa com um cliente/lead. `round` = círculo só com ícone. */
+export function WhatsAppAction({ phone, text, label = 'WhatsApp', round = false }: { phone: string | null; text?: string; label?: string; round?: boolean }) {
   if (!phone) return null
+  if (round) {
+    return (
+      <a href={whatsappLink(phone, text)} target="_blank" rel="noreferrer" aria-label="Abrir WhatsApp" title="WhatsApp" className="circle-btn border-emerald-200 text-ok hover:border-ok hover:text-ok">
+        <MessageCircle className="size-4" />
+      </a>
+    )
+  }
   return (
     <a href={whatsappLink(phone, text)} target="_blank" rel="noreferrer" className="btn bg-emerald-50 px-3 py-1.5 text-ok hover:bg-emerald-100">
       <MessageCircle className="size-4" />

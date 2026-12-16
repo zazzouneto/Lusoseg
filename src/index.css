@@ -1,5 +1,7 @@
 @import "tailwindcss";
 
+/* Lusoseg — paleta More Segurgal com a linguagem visual das apps Impact Force (Vitapulse / Zazzou's Finance):
+   topo com separadores em pílula, faixa de destaque em gradiente, cartões de 18px com sombra suave. */
 @theme {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   --font-brand: "Quicksand", "Plus Jakarta Sans", sans-serif;
@@ -9,10 +11,15 @@
   --color-accent: #3B5199;
   --color-soft: #F3F5F9;
   --color-soft-2: #EEF2FA;
+  --color-line: #E1E6F0;
   --color-graphite: #525C6E;
   --color-ok: #059669;
   --color-warn: #D97706;
   --color-danger: #DC2626;
+
+  --radius-card: 18px;
+  --shadow-card: 0 1px 2px rgb(35 43 84 / .05), 0 4px 16px rgb(35 43 84 / .07);
+  --shadow-hero: 0 8px 24px rgb(59 81 153 / .30);
 }
 
 @layer base {
@@ -20,11 +27,18 @@
   body { @apply bg-soft font-sans text-navy antialiased; }
 }
 
-/* Classes de componente (Tailwind v4: @utility permite @apply e variantes como hover:) */
-@utility card { @apply rounded-2xl border border-slate-200/70 bg-white shadow-sm; }
-@utility btn { @apply inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold transition disabled:opacity-50; }
+@utility card { @apply rounded-card bg-white shadow-card; }
+@utility btn { @apply inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-full px-4 py-2 text-sm font-semibold transition disabled:opacity-50; }
 @utility btn-primary { @apply btn bg-navy text-white hover:bg-navy-hover; }
-@utility btn-ghost { @apply btn text-graphite hover:bg-soft-2; }
+@utility btn-ghost { @apply btn border border-line bg-white text-graphite hover:border-accent hover:text-accent; }
 @utility btn-ok { @apply btn bg-ok text-white hover:brightness-95; }
-@utility input { @apply w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20; }
+@utility input { @apply w-full rounded-xl border border-line bg-white px-3 py-2.5 text-sm outline-none focus:border-accent focus:ring-2 focus:ring-accent/20; }
+@utility pill-select { @apply rounded-full border border-line bg-white px-4 py-2 text-sm font-semibold text-navy outline-none focus:border-accent; }
 @utility label { @apply mb-1 block text-xs font-semibold uppercase tracking-wide text-graphite; }
+@utility circle-btn { @apply grid size-9 shrink-0 place-items-center rounded-full border-2 border-line bg-white text-graphite transition hover:border-accent hover:text-accent; }
+@utility no-scrollbar { scrollbar-width: none; &::-webkit-scrollbar { display: none; } }
+
+/* Modo privado (botão do olho): esconde valores em € no ecrã. */
+.privado .money { filter: blur(7px); user-select: none; }
+/* Valores com sublinhado tracejado, como nas apps de referência. */
+.dashed { text-decoration: underline dashed; text-underline-offset: 5px; text-decoration-thickness: 1px; }

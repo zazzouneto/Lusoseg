@@ -1,10 +1,11 @@
 import { CalendarClock, Check } from 'lucide-react'
 import { useData, useLookups } from '@/data/store'
 import { useAuth } from '@/lib/auth'
-import { addDays, formatDate, formatEUR, todayISO } from '@/lib/format'
+import { addDays, todayISO } from '@/lib/format'
+import { Money } from '@/lib/privacy'
 import { bucketReminders } from '@/lib/reminders'
 import type { Lead } from '@/lib/types'
-import { Empty, PageHeader } from '@/components/ui'
+import { DateChip, Empty, PageHeader, Panel } from '@/components/ui'
 import { useToast } from '@/components/Toast'
 import { WhatsAppAction } from '@/components/WhatsAppButton'
 
@@ -14,6 +15,7 @@ export function Lembretes() {
   const { promoterName } = useLookups()
   const toast = useToast()
   const b = bucketReminders(leads)
+  const today = todayISO()
 
   async function act(l: Lead, patch: Partial<Lead>, msg: string) {
     try {
@@ -24,48 +26,56 @@ export function Lembretes() {
     }
   }
 
-  const Section = ({ title, items, tone }: { title: string; items: Lead[]; tone: string }) => (
-    <section>
-      <h2 className={`mb-3 flex items-center gap-2 font-bold ${tone}`}>
-        {title} <span className="rounded-full bg-white px-2 py-0.5 text-xs shadow-sm">{items.length}</span>
-      </h2>
-      {items.length === 0 ? (
-        <Empty>Nada aqui.</Empty>
-      ) : (
-        <ul className="space-y-2">
-          {items.map((l) => (
-            <li key={l.id} className="card flex flex-wrap items-center gap-3 p-4">
-              <div className="min-w-0 flex-1">
-                <p className="font-semibold">{l.name}</p>
-                <p className="text-xs text-graphite">
-                  {formatDate(l.follow_up_date!)} · {l.line ?? '—'} · {formatEUR(l.estimated_premium)}
-                  {profile?.role === 'admin' && ` · ${promoterName(l.promoter_id)}`}
-                </p>
-                {l.notes && <p className="mt-1 text-xs text-graphite">{l.notes}</p>}
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <WhatsAppAction phone={l.whatsapp} text={`Olá ${l.name.split(' ')[0]}, `} />
-                <button className="btn bg-amber-50 px-3 py-1.5 text-warn hover:bg-amber-100" onClick={() => void act(l, { follow_up_date: addDays(todayISO() > l.follow_up_date! ? todayISO() : l.follow_up_date!, 3) }, 'Reagendado +3 dias.')}>
-                  <CalendarClock className="size-4" /> +3 dias
-                </button>
-                <button className="btn bg-soft-2 px-3 py-1.5 text-accent hover:brightness-95" onClick={() => void act(l, { follow_up_date: null }, 'Lembrete concluído.')}>
-                  <Check className="size-4" /> Concluir
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  )
+  const sections = [
+    { title: 'Atrasados', items: b.overdue, tone: 'text-danger', dot: 'bg-danger' },
+    { title: 'Para hoje', items: b.today, tone: 'text-warn', dot: 'bg-warn' },
+    { title: 'Próximos 7 dias', items: b.next7, tone: 'text-accent', dot: 'bg-accent' },
+  ]
 
   return (
     <>
       <PageHeader title="Central de Lembretes" subtitle="Follow-ups das leads em aberto" />
-      <div className="space-y-8">
-        <Section title="Atrasados" items={b.overdue} tone="text-danger" />
-        <Section title="Para hoje" items={b.today} tone="text-warn" />
-        <Section title="Próximos 7 dias" items={b.next7} tone="text-accent" />
+      <div className="space-y-5">
+        {sections.map((s) => (
+          <Panel
+            key={s.title}
+            title={<span className="flex items-center gap-2"><i className={`size-2.5 rounded-full ${s.dot}`} />{s.title}</span>}
+            hint={`${s.items.length} ${s.items.length === 1 ? 'lembrete' : 'lembretes'}`}
+          >
+            {s.items.length === 0 ? (
+              <Empty>Nada aqui.</Empty>
+            ) : (
+              <ul className="divide-y divide-line">
+                {s.items.map((l) => (
+                  <li key={l.id} className="flex flex-wrap items-center gap-3 py-3">
+                    <DateChip iso={l.follow_up_date!} tone={s.title === 'Atrasados' ? 'text-danger' : ''} />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold">{l.name}</p>
+                      <p className="truncate text-sm text-graphite">
+                        {l.line ?? 'sem ramo'}
+                        {profile?.role === 'admin' && ` · ${promoterName(l.promoter_id)}`}
+                        {l.notes && ` · ${l.notes}`}
+                      </p>
+                    </div>
+                    <Money v={l.estimated_premium} className={`dashed text-sm font-bold ${s.tone}`} />
+                    <div className="flex items-center gap-2">
+                      <WhatsAppAction round phone={l.whatsapp} text={`Olá ${l.name.split(' ')[0]}, `} />
+                      <button
+                        className="btn border border-amber-200 bg-amber-50 px-3 py-1.5 text-warn hover:bg-amber-100"
+                        onClick={() => void act(l, { follow_up_date: addDays(today > l.follow_up_date! ? today : l.follow_up_date!, 3) }, 'Reagendado +3 dias.')}
+                      >
+                        <CalendarClock className="size-4" /> +3 dias
+                      </button>
+                      <button className="circle-btn hover:border-ok hover:bg-ok hover:text-white" aria-label="Concluir" title="Concluir" onClick={() => void act(l, { follow_up_date: null }, 'Lembrete concluído.')}>
+                        <Check className="size-4" />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+        ))}
       </div>
     </>
   )

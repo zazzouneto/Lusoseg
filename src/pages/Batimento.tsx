@@ -14,7 +14,7 @@ export function Batimento() {
       <PageHeader title="Batimento de Listas" subtitle="Roadmap · Fase 2 — em avaliação, fora da entrega inicial" />
       <div className="grid gap-4 md:grid-cols-2">
         {items.map(({ icon: Icon, title, text }) => (
-          <div key={title} className="card flex gap-4 p-5 opacity-90">
+          <div key={title} className="card flex gap-4 p-5">
             <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-soft-2 text-accent"><Icon className="size-5" /></div>
             <div>
               <p className="font-bold">{title}</p>

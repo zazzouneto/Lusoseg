@@ -142,13 +142,22 @@ git commit -m "chore: estrutura inicial do CRM Lusoseg"
 ```text
 src/
 ├── main.tsx / App.tsx      # providers e rotas
-├── index.css               # paleta, fontes e classes .card .btn-* .input .label
+├── index.css               # paleta, fontes, sombras e classes .card .btn-* .input .pill-select .circle-btn
 ├── lib/                    # supabase client, auth, tipos, formatação, lembretes
 ├── data/store.tsx          # camada de dados única (Supabase + Realtime ou MODO DEMO)
 ├── data/demo.ts            # dados fictícios do modo demo
-├── components/             # Layout, Modal, Toast, WhatsApp, ui
+├── components/             # Layout (topo + faixa de destaque), Modal, Toast, WhatsApp, ui (Panel, Kpi, Avatar, DateChip, ProgressBar, Segmented)
 └── pages/                  # Dashboard, Clientes, Leads, Lembretes, FolhaPonto, Equipa, Batimento (Fase 2)
 ```
+
+### Linguagem visual (família Impact Force: Vitapulse / Zazzou's Finance)
+* Sem barra lateral: **topo** com logótipo + wordmark bicolor, etiqueta do papel e **separadores em pílula** (deslizam na horizontal no telemóvel); ação principal `+ Cliente` à direita.
+* **Faixa de destaque** em gradiente `navy → accent` com os números-chave (carteira, pipeline, lembretes), **botão do olho** (modo privado) e ação `+ Lead`.
+* Cartões brancos de 18px com sombra suave (`Panel` = título à esquerda + nota discreta à direita).
+* Listas: **avatar com iniciais**, **chip de data** (dia + mês), valores com sublinhado tracejado e **botões circulares** (WhatsApp, concluir).
+* Folha de Ponto com navegação por mês `‹ Mês Ano › Hoje`; Leads com controlo segmentado Quadro | Lista.
+* Valores em € sempre com `<Money v={…} />` (respeita o modo privado). Toasts em pílula escura no topo.
+* Faixa de demonstração em tom pêssego no topo quando em modo demo.
 
 ### Regras
 * **Segurança = RLS.** Esconder rotas no frontend é só UX; qualquer regra de acesso nova tem de existir em `supabase/schema.sql` e ser coberta em `supabase/tests/01_rls_test.sql`.

@@ -1,36 +1,44 @@
 import { useMemo } from 'react'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { Check } from 'lucide-react'
 import { useData, useLookups } from '@/data/store'
 import { useAuth } from '@/lib/auth'
-import { currentPeriod, formatDate, formatEUR } from '@/lib/format'
+import { MONTHS, currentPeriod, formatEUR, todayISO } from '@/lib/format'
+import { Money } from '@/lib/privacy'
 import { bucketReminders } from '@/lib/reminders'
-import { Empty, Kpi, PageHeader } from '@/components/ui'
+import { LEAD_STAGES } from '@/lib/types'
+import { Avatar, DateChip, Empty, Kpi, Panel, ProgressBar } from '@/components/ui'
+import { useToast } from '@/components/Toast'
 import { WhatsAppAction } from '@/components/WhatsAppButton'
 
-// Paleta derivada da identidade (navy → accent → neutros) para séries de ramos.
+// Séries de ramos derivadas da identidade (navy → accent → neutros).
 const SERIES = ['#232B54', '#3B5199', '#6F84C4', '#A9B7E0', '#525C6E', '#94A3B8', '#D97706']
 
 export function Dashboard() {
   const { profile } = useAuth()
-  const { clients, policies, leads, timesheets, profiles } = useData()
+  const { clients, policies, leads, timesheets, profiles, updateLead } = useData()
   const { insurerName, promoterName } = useLookups()
+  const toast = useToast()
   const period = currentPeriod()
+  const month = Number(todayISO().slice(5, 7))
+  const isAdmin = profile?.role === 'admin'
 
-  const kpis = useMemo(() => {
+  const k = useMemo(() => {
     const active = policies.filter((p) => p.active)
-    const volume = active.reduce((s, p) => s + p.annual_premium, 0)
     const tsClients = clients.filter((c) => c.requires_timesheet)
     const tsDone = timesheets.filter((t) => t.period === period && t.status === 'realizada').length
-    const pipeline = leads
-      .filter((l) => ['novo', 'em_cotacao', 'proposta_enviada'].includes(l.stage))
-      .reduce((s, l) => s + l.estimated_premium, 0)
-    const closed = leads.filter((l) => l.stage === 'fechado_aguardando').length
-    const confirmed = leads.filter((l) => l.stage === 'confirmado').length
-    return { volume, tsPct: tsClients.length ? Math.round((tsDone / tsClients.length) * 100) : 0, tsDone, tsTotal: tsClients.length, pipeline, closed, confirmed }
-  }, [policies, clients, timesheets, leads, period])
+    const renew = active.filter((p) => p.renewal_month === month)
+    return {
+      tsDone, tsTotal: tsClients.length, tsPct: tsClients.length ? Math.round((tsDone / tsClients.length) * 100) : 0,
+      closed: leads.filter((l) => l.stage === 'fechado_aguardando').length,
+      confirmed: leads.filter((l) => l.stage === 'confirmado').length,
+      renewCount: renew.length, renewVolume: renew.reduce((s, p) => s + p.annual_premium, 0),
+      clients: clients.length, policies: active.length,
+    }
+  }, [policies, clients, timesheets, leads, period, month])
 
-  const reminders = useMemo(() => bucketReminders(leads), [leads])
-  const urgent = [...reminders.overdue, ...reminders.today]
+  const r = useMemo(() => bucketReminders(leads), [leads])
+  const attention = [...r.overdue, ...r.today]
 
   const byInsurer = useMemo(() => {
     const lines = [...new Set(policies.map((p) => p.line))]
@@ -45,91 +53,127 @@ export function Dashboard() {
   }, [policies, insurerName])
 
   const byPromoter = useMemo(() => {
-    const clientOwner = new Map(clients.map((c) => [c.id, c.promoter_id]))
+    const owner = new Map(clients.map((c) => [c.id, c.promoter_id]))
     const totals = new Map<string, number>()
     for (const p of policies.filter((x) => x.active)) {
-      const owner = clientOwner.get(p.client_id) ?? null
-      const name = promoterName(owner)
-      totals.set(name, (totals.get(name) ?? 0) + p.annual_premium)
+      const id = owner.get(p.client_id) ?? ''
+      totals.set(id, (totals.get(id) ?? 0) + p.annual_premium)
     }
-    return [...totals.entries()].map(([promotor, volume]) => ({ promotor, volume })).sort((a, b) => b.volume - a.volume)
-  }, [clients, policies, promoterName])
+    const rows = profiles
+      .filter((p) => p.role === 'promoter' && p.active)
+      .map((p) => ({ id: p.id, name: p.full_name, volume: totals.get(p.id) ?? 0, leads: leads.filter((l) => l.promoter_id === p.id && !['confirmado', 'perdido'].includes(l.stage)).length }))
+      .sort((a, b) => b.volume - a.volume)
+    const max = Math.max(1, ...rows.map((x) => x.volume))
+    return rows.map((x) => ({ ...x, pct: Math.round((x.volume / max) * 100) }))
+  }, [clients, policies, profiles, leads])
 
-  const isAdmin = profile?.role === 'admin'
-  const activePromoters = profiles.filter((p) => p.role === 'promoter' && p.active).length
+  const funnel = useMemo(() => {
+    const max = Math.max(1, ...LEAD_STAGES.map((s) => leads.filter((l) => l.stage === s.id).length))
+    return LEAD_STAGES.map((s) => {
+      const items = leads.filter((l) => l.stage === s.id)
+      return { ...s, count: items.length, value: items.reduce((a, l) => a + l.estimated_premium, 0), pct: Math.round((items.length / max) * 100) }
+    })
+  }, [leads])
+
+  async function done(id: string, name: string) {
+    try {
+      await updateLead(id, { follow_up_date: null })
+      toast(`Lembrete de ${name} concluído.`)
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Erro ao atualizar.', 'error')
+    }
+  }
 
   return (
-    <>
-      <PageHeader
-        title={isAdmin ? 'Dashboard Executivo' : `Olá, ${profile?.full_name.split(' ')[0]}`}
-        subtitle={isAdmin ? `Carteira consolidada · ${activePromoters} promotores ativos` : 'A sua carteira e os seus lembretes'}
-      />
+    <div className="space-y-5">
+      <h1 className="text-xl font-extrabold tracking-tight">{isAdmin ? 'Visão geral' : `Olá, ${profile?.full_name.split(' ')[0]}`}</h1>
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <Kpi label="Faturação anual" value={formatEUR(kpis.volume)} hint="Prémios das apólices ativas" />
-        <Kpi label="Folhas de ponto" value={`${kpis.tsPct}%`} hint={`${kpis.tsDone} de ${kpis.tsTotal} confirmadas este mês`} tone={kpis.tsPct === 100 ? 'text-ok' : 'text-warn'} />
-        <Kpi label="Pipeline de leads" value={formatEUR(kpis.pipeline)} hint="Novo, Em Cotação e Proposta" tone="text-accent" />
-        <Kpi label="Lembretes urgentes" value={urgent.length} hint={`${reminders.overdue.length} atrasados`} tone={reminders.overdue.length ? 'text-danger' : 'text-navy'} />
-        <Kpi label="Fechadas / Confirmadas" value={`${kpis.closed} / ${kpis.confirmed}`} hint="Aguardando lista vs. confirmadas" />
+      <Panel title="Precisam de atenção" hint="lembretes atrasados e para hoje">
+        {attention.length === 0 ? (
+          <Empty>Tudo em dia. Sem lembretes atrasados nem para hoje. 🎉</Empty>
+        ) : (
+          <ul className="divide-y divide-line">
+            {attention.map((l) => {
+              const late = r.overdue.includes(l)
+              return (
+                <li key={l.id} className="flex items-center gap-3 py-3">
+                  <DateChip iso={l.follow_up_date!} tone={late ? 'text-danger' : ''} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold">{l.name}</p>
+                    <p className="truncate text-sm text-graphite">
+                      {late ? 'Atrasado' : 'Hoje'} · {l.line ?? 'sem ramo'}
+                      {isAdmin && ` · ${promoterName(l.promoter_id)}`}
+                    </p>
+                  </div>
+                  <Money v={l.estimated_premium} className={`dashed hidden text-sm font-bold sm:inline ${late ? 'text-danger' : 'text-warn'}`} />
+                  <WhatsAppAction round phone={l.whatsapp} text={`Olá ${l.name.split(' ')[0]}, `} />
+                  <button className="circle-btn hover:border-ok hover:bg-ok hover:text-white" aria-label="Concluir lembrete" title="Concluir" onClick={() => void done(l.id, l.name)}>
+                    <Check className="size-4" />
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </Panel>
+
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <Kpi label="Folhas de ponto" value={`${k.tsPct}%`} hint={`${k.tsDone} de ${k.tsTotal} confirmadas este mês`} tone={k.tsPct === 100 ? 'text-ok' : 'text-warn'} />
+        <Kpi label="Fechadas / confirmadas" value={`${k.closed} / ${k.confirmed}`} hint="aguardando lista vs. confirmadas" />
+        <Kpi label={`Renovam em ${MONTHS[month - 1].toLowerCase()}`} value={k.renewCount} hint={<Money v={k.renewVolume} />} tone="text-accent" />
+        <Kpi label="Carteira" value={k.clients} hint={`clientes · ${k.policies} apólices ativas`} />
       </div>
 
-      <div className="mt-6 grid gap-6 lg:grid-cols-3">
-        <section className="card p-5 lg:col-span-2">
-          <h2 className="mb-4 font-bold">Volume por Seguradora e Ramo</h2>
-          <div className="h-72">
+      <div className="grid gap-5 lg:grid-cols-2">
+        {isAdmin && (
+          <Panel title="Promotores" hint="volume de carteira">
+            <ul className="space-y-1">
+              {byPromoter.map((p) => (
+                <li key={p.id} className="grid grid-cols-[44px_minmax(0,1fr)_minmax(80px,140px)_auto] items-center gap-3 rounded-xl px-1 py-2">
+                  <Avatar name={p.name} />
+                  <div className="min-w-0">
+                    <p className="truncate font-semibold">{p.name}</p>
+                    <p className="text-xs text-graphite">{p.leads} leads em aberto</p>
+                  </div>
+                  <ProgressBar pct={p.pct} tone="bg-accent" />
+                  <Money v={p.volume} className="w-20 text-right text-sm font-bold" />
+                </li>
+              ))}
+            </ul>
+          </Panel>
+        )}
+
+        <Panel title="Funil de leads" hint="quantidade e prémio estimado">
+          <ul className="space-y-3">
+            {funnel.map((s) => (
+              <li key={s.id}>
+                <div className="mb-1 flex justify-between text-sm">
+                  <span className="font-semibold">{s.label}</span>
+                  <span className="text-graphite">{s.count} · <Money v={s.value} /></span>
+                </div>
+                <ProgressBar pct={s.pct} tone={s.id === 'perdido' ? 'bg-danger' : s.id === 'confirmado' ? 'bg-ok' : s.id === 'fechado_aguardando' ? 'bg-warn' : 'bg-accent'} />
+              </li>
+            ))}
+          </ul>
+        </Panel>
+
+        <Panel title="Seguradora e ramo" hint="prémios anuais" className={isAdmin ? 'lg:col-span-2' : ''}>
+          <div className="money h-72">
             <ResponsiveContainer>
               <BarChart data={byInsurer.data}>
                 <CartesianGrid vertical={false} stroke="#EEF2FA" />
-                <XAxis dataKey="seguradora" tick={{ fontSize: 12, fill: '#525C6E' }} />
-                <YAxis tickFormatter={(v: number) => `${Math.round(v / 1000)}k`} tick={{ fontSize: 12, fill: '#525C6E' }} width={40} />
-                <Tooltip formatter={(v) => formatEUR(Number(v))} />
-                <Legend wrapperStyle={{ fontSize: 12 }} />
+                <XAxis dataKey="seguradora" tick={{ fontSize: 12, fill: '#525C6E' }} axisLine={false} tickLine={false} />
+                <YAxis tickFormatter={(v: number) => `${Math.round(v / 1000)}k`} tick={{ fontSize: 12, fill: '#525C6E' }} width={36} axisLine={false} tickLine={false} />
+                <Tooltip formatter={(v) => formatEUR(Number(v))} cursor={{ fill: '#EEF2FA' }} />
+                <Legend wrapperStyle={{ fontSize: 12 }} iconType="circle" iconSize={9} />
                 {byInsurer.lines.map((line, i) => (
-                  <Bar key={line} dataKey={line} stackId="a" fill={SERIES[i % SERIES.length]} />
+                  <Bar key={line} dataKey={line} stackId="a" fill={SERIES[i % SERIES.length]} radius={i === byInsurer.lines.length - 1 ? [6, 6, 0, 0] : 0} />
                 ))}
               </BarChart>
             </ResponsiveContainer>
           </div>
-        </section>
-
-        <section className="card p-5">
-          <h2 className="mb-4 font-bold">Ação rápida</h2>
-          {urgent.length === 0 ? (
-            <Empty>Sem lembretes atrasados nem para hoje.</Empty>
-          ) : (
-            <ul className="space-y-3">
-              {urgent.slice(0, 6).map((l) => (
-                <li key={l.id} className="flex items-center justify-between gap-2 rounded-xl bg-soft p-3">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold">{l.name}</p>
-                    <p className={`text-xs ${reminders.overdue.includes(l) ? 'text-danger' : 'text-warn'}`}>
-                      {reminders.overdue.includes(l) ? 'Atrasado' : 'Hoje'} · {formatDate(l.follow_up_date!)}
-                    </p>
-                  </div>
-                  <WhatsAppAction phone={l.whatsapp} text={`Olá ${l.name.split(' ')[0]}, `} />
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+        </Panel>
       </div>
-
-      {isAdmin && (
-        <section className="card mt-6 p-5">
-          <h2 className="mb-4 font-bold">Volume de Carteira por Promotor</h2>
-          <div className="h-64">
-            <ResponsiveContainer>
-              <BarChart data={byPromoter} layout="vertical" margin={{ left: 20 }}>
-                <CartesianGrid horizontal={false} stroke="#EEF2FA" />
-                <XAxis type="number" tickFormatter={(v: number) => `${Math.round(v / 1000)}k`} tick={{ fontSize: 12, fill: '#525C6E' }} />
-                <YAxis type="category" dataKey="promotor" tick={{ fontSize: 12, fill: '#525C6E' }} width={110} />
-                <Tooltip formatter={(v) => formatEUR(Number(v))} />
-                <Bar dataKey="volume" name="Volume (€)" fill="#3B5199" radius={[0, 6, 6, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        </section>
-      )}
-    </>
+    </div>
   )
 }

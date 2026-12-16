@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { LayoutGrid, List, Plus } from 'lucide-react'
 import { useData, useLookups } from '@/data/store'
 import { useAuth } from '@/lib/auth'
-import { formatDate, formatEUR } from '@/lib/format'
+import { formatDate } from '@/lib/format'
+import { Money } from '@/lib/privacy'
 import { LEAD_STAGES, LINES, type Lead, type LeadStage } from '@/lib/types'
-import { Badge, Empty, Field, PageHeader } from '@/components/ui'
+import { Avatar, Badge, Empty, Field, PageHeader, Segmented } from '@/components/ui'
 import { Modal } from '@/components/Modal'
 import { useToast } from '@/components/Toast'
 import { WhatsAppAction } from '@/components/WhatsAppButton'
@@ -19,6 +21,14 @@ export function Leads() {
   const isAdmin = profile?.role === 'admin'
   const [view, setView] = useState<'kanban' | 'lista'>('kanban')
   const [editing, setEditing] = useState<Partial<Lead> | null>(null)
+  const [params, setParams] = useSearchParams()
+  // Atalho "+ Lead" da faixa de destaque (/leads?nova=1).
+  useEffect(() => {
+    if (params.get('nova')) {
+      setEditing({ stage: 'novo' })
+      setParams({}, { replace: true })
+    }
+  }, [params, setParams])
 
   const byStage = useMemo(() => {
     const m = new Map<LeadStage, Lead[]>(LEAD_STAGES.map((s) => [s.id, []]))
@@ -39,13 +49,17 @@ export function Leads() {
     <>
       <PageHeader
         title="Leads"
-        subtitle={`${leads.length} leads · pipeline ${formatEUR(leads.filter((l) => ['novo', 'em_cotacao', 'proposta_enviada'].includes(l.stage)).reduce((s, l) => s + l.estimated_premium, 0))}`}
+        subtitle={<>{leads.length} leads · pipeline <Money v={leads.filter((l) => ['novo', 'em_cotacao', 'proposta_enviada'].includes(l.stage)).reduce((s, l) => s + l.estimated_premium, 0)} className="font-bold text-navy" /></>}
         actions={
           <>
-            <div className="flex rounded-xl bg-white p-1 shadow-sm">
-              <button className={`btn px-3 py-1.5 ${view === 'kanban' ? 'bg-soft-2 text-accent' : 'text-graphite'}`} onClick={() => setView('kanban')}><LayoutGrid className="size-4" /> Quadro</button>
-              <button className={`btn px-3 py-1.5 ${view === 'lista' ? 'bg-soft-2 text-accent' : 'text-graphite'}`} onClick={() => setView('lista')}><List className="size-4" /> Lista</button>
-            </div>
+            <Segmented
+              value={view}
+              onChange={setView}
+              options={[
+                { id: 'kanban', label: <><LayoutGrid className="size-4" /> Quadro</> },
+                { id: 'lista', label: <><List className="size-4" /> Lista</> },
+              ]}
+            />
             <button className="btn-primary" onClick={() => setEditing({ stage: 'novo' })}><Plus className="size-4" /> Nova lead</button>
           </>
         }
@@ -58,7 +72,7 @@ export function Leads() {
           {LEAD_STAGES.map((s) => (
             <div
               key={s.id}
-              className="w-72 shrink-0 snap-start rounded-2xl bg-soft-2 p-3"
+              className="w-72 shrink-0 snap-start rounded-card bg-soft-2 p-3"
               onDragOver={(e) => e.preventDefault()}
               onDrop={(e) => {
                 const lead = leads.find((l) => l.id === e.dataTransfer.getData('text/plain'))
@@ -75,19 +89,19 @@ export function Leads() {
                     key={l.id}
                     draggable
                     onDragStart={(e) => e.dataTransfer.setData('text/plain', l.id)}
-                    className="card cursor-grab p-3 active:cursor-grabbing"
+                    className="card cursor-grab p-3.5 active:cursor-grabbing"
                     onClick={() => setEditing(l)}
                   >
                     <p className="font-semibold">{l.name}</p>
                     <p className="text-xs text-graphite">{l.line ?? '—'} · {insurerName(l.target_insurer_id)}</p>
                     <div className="mt-2 flex items-center justify-between text-xs">
-                      <span className="font-bold">{formatEUR(l.estimated_premium)}</span>
+                      <Money v={l.estimated_premium} className="font-bold" />
                       {l.follow_up_date && <span className="text-graphite">{formatDate(l.follow_up_date)}</span>}
                     </div>
                     {isAdmin && <p className="mt-1 text-xs text-accent">{promoterName(l.promoter_id)}</p>}
                     {/* Mobile: mudar etapa sem drag & drop */}
                     <select
-                      className="mt-2 w-full rounded-lg border border-slate-200 px-2 py-1 text-xs lg:hidden"
+                      className="mt-2 w-full rounded-full border border-line px-3 py-1 text-xs lg:hidden"
                       value={l.stage}
                       onClick={(e) => e.stopPropagation()}
                       onChange={(e) => void move(l, e.target.value as LeadStage)}
@@ -103,7 +117,7 @@ export function Leads() {
       ) : (
         <div className="card overflow-x-auto">
           <table className="w-full text-sm">
-            <thead className="bg-soft text-left text-xs uppercase text-graphite">
+            <thead className="text-left text-xs uppercase text-graphite">
               <tr>
                 <th className="px-4 py-3">Nome</th><th className="px-4">Ramo</th><th className="px-4">Etapa</th>
                 {isAdmin && <th className="px-4">Promotor</th>}
@@ -112,14 +126,14 @@ export function Leads() {
             </thead>
             <tbody>
               {leads.map((l) => (
-                <tr key={l.id} className="cursor-pointer border-t border-slate-100 hover:bg-soft/60" onClick={() => setEditing(l)}>
-                  <td className="px-4 py-3 font-medium">{l.name}</td>
+                <tr key={l.id} className="cursor-pointer border-t border-line hover:bg-soft/60" onClick={() => setEditing(l)}>
+                  <td className="px-4 py-3 font-medium"><span className="flex items-center gap-3"><Avatar name={l.name} size="size-9" />{l.name}</span></td>
                   <td className="px-4">{l.line ?? '—'}</td>
                   <td className="px-4"><Badge className={stageOf(l.stage).tone}>{stageOf(l.stage).label}</Badge></td>
                   {isAdmin && <td className="px-4">{promoterName(l.promoter_id)}</td>}
                   <td className="px-4">{l.follow_up_date ? formatDate(l.follow_up_date) : '—'}</td>
-                  <td className="px-4 text-right font-semibold">{formatEUR(l.estimated_premium)}</td>
-                  <td className="px-4 py-2" onClick={(e) => e.stopPropagation()}><WhatsAppAction phone={l.whatsapp} label="" /></td>
+                  <td className="px-4 text-right font-semibold"><Money v={l.estimated_premium} /></td>
+                  <td className="px-4 py-2" onClick={(e) => e.stopPropagation()}><WhatsAppAction round phone={l.whatsapp} /></td>
                 </tr>
               ))}
             </tbody>

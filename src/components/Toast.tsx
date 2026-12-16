@@ -15,14 +15,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     setTimeout(() => setItems((xs) => xs.filter((x) => x.id !== id)), 3500)
   }, [])
 
-  const icon = { ok: <CheckCircle2 className="size-5 text-ok" />, warn: <AlertTriangle className="size-5 text-warn" />, error: <XCircle className="size-5 text-danger" /> }
+  const icon = { ok: <CheckCircle2 className="size-5 text-emerald-300" />, warn: <AlertTriangle className="size-5 text-amber-300" />, error: <XCircle className="size-5 text-red-300" /> }
 
   return (
     <ToastContext.Provider value={push}>
       {children}
       <div className="pointer-events-none fixed inset-x-0 top-4 z-[60] flex flex-col items-center gap-2 px-4">
         {items.map((t) => (
-          <div key={t.id} className="card pointer-events-auto flex items-center gap-3 px-4 py-3 text-sm font-medium shadow-lg">
+          <div key={t.id} className="pointer-events-auto flex items-center gap-2.5 rounded-full bg-navy px-5 py-2.5 text-sm font-medium text-white shadow-[0_8px_24px_rgba(0,0,0,.25)]">
             {icon[t.tone]}
             {t.text}
           </div>

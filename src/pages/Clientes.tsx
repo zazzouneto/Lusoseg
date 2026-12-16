@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { ChevronDown, Plus, Search } from 'lucide-react'
 import { useData, useLookups } from '@/data/store'
 import { useAuth } from '@/lib/auth'
-import { MONTHS, formatEUR, normalize } from '@/lib/format'
+import { MONTHS, normalize } from '@/lib/format'
+import { Money } from '@/lib/privacy'
 import { LINES, type Client } from '@/lib/types'
-import { Empty, Field, PageHeader } from '@/components/ui'
+import { Avatar, Empty, Field, PageHeader } from '@/components/ui'
 import { Modal } from '@/components/Modal'
 import { useToast } from '@/components/Toast'
 import { WhatsAppAction } from '@/components/WhatsAppButton'
@@ -23,6 +25,14 @@ export function Clientes() {
   const [month, setMonth] = useState('')
   const [open, setOpen] = useState<string | null>(null)
   const [newClient, setNewClient] = useState(false)
+  const [params, setParams] = useSearchParams()
+  // Atalho "+ Cliente" do topo abre o formulário (/clientes?novo=1).
+  useEffect(() => {
+    if (params.get('novo')) {
+      setNewClient(true)
+      setParams({}, { replace: true })
+    }
+  }, [params, setParams])
   const [policyFor, setPolicyFor] = useState<Client | null>(null)
 
   const results = useMemo(() => {
@@ -57,7 +67,7 @@ export function Clientes() {
     <>
       <PageHeader
         title="Clientes & Apólices"
-        subtitle={`${results.length} clientes · volume filtrado ${formatEUR(total)}`}
+        subtitle={<>{results.length} clientes · volume filtrado <Money v={total} className="font-bold text-navy" /></>}
         actions={
           <button className="btn-primary" onClick={() => setNewClient(true)}>
             <Plus className="size-4" /> Novo cliente
@@ -65,22 +75,22 @@ export function Clientes() {
         }
       />
 
-      <div className="card mb-4 grid gap-3 p-4 md:grid-cols-[2fr_1fr_1fr_1fr]">
+      <div className="mb-4 grid gap-2 md:grid-cols-[2fr_1fr_1fr_1fr]">
         <div className="relative">
-          <Search className="absolute left-3 top-2.5 size-4 text-graphite" />
-          <input className="input pl-9" placeholder="Nome, NIF, nº apólice ou matrícula" value={q} onChange={(e) => setQ(e.target.value)} />
+          <Search className="absolute left-3.5 top-3 size-4 text-graphite" />
+          <input className="input rounded-full bg-white pl-9 shadow-card" placeholder="Nome, NIF, nº apólice ou matrícula" value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
         {isAdmin ? (
-          <select className="input" value={promoter} onChange={(e) => setPromoter(e.target.value)}>
+          <select className="pill-select w-full" value={promoter} onChange={(e) => setPromoter(e.target.value)}>
             <option value="">Todos os promotores</option>
             {promoters.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
           </select>
         ) : <div className="hidden md:block" />}
-        <select className="input" value={insurer} onChange={(e) => setInsurer(e.target.value)}>
+        <select className="pill-select w-full" value={insurer} onChange={(e) => setInsurer(e.target.value)}>
           <option value="">Todas as seguradoras</option>
           {insurers.map((i) => <option key={i.id} value={i.id}>{i.name}</option>)}
         </select>
-        <select className="input" value={month} onChange={(e) => setMonth(e.target.value)}>
+        <select className="pill-select w-full" value={month} onChange={(e) => setMonth(e.target.value)}>
           <option value="">Qualquer mês de renovação</option>
           {MONTHS.map((m, i) => <option key={m} value={i + 1}>{String(i + 1).padStart(2, '0')} · {m}</option>)}
         </select>
@@ -89,21 +99,22 @@ export function Clientes() {
       {results.length === 0 ? (
         <Empty>Nenhum cliente corresponde aos filtros.</Empty>
       ) : (
-        <ul className="space-y-3">
+        <ul className="card divide-y divide-line overflow-hidden">
           {results.map(({ client: c, matched, volume }) => (
-            <li key={c.id} className="card overflow-hidden">
-              <button className="flex w-full items-center gap-4 p-4 text-left" onClick={() => setOpen(open === c.id ? null : c.id)}>
+            <li key={c.id}>
+              <button className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-soft/70 sm:px-5" onClick={() => setOpen(open === c.id ? null : c.id)}>
+                <Avatar name={c.name} />
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold">{c.name}</p>
                   <p className="text-xs text-graphite">
                     NIF {c.nif ?? '—'} · {matched.length} apólice(s){isAdmin && ` · ${promoterName(c.promoter_id)}`}
                   </p>
                 </div>
-                <p className="font-bold">{formatEUR(volume)}</p>
+                <Money v={volume} className="font-bold" />
                 <ChevronDown className={`size-5 text-graphite transition ${open === c.id ? 'rotate-180' : ''}`} />
               </button>
               {open === c.id && (
-                <div className="border-t border-slate-100 bg-soft/60 p-4">
+                <div className="bg-soft/70 px-4 py-4 sm:px-5">
                   <div className="mb-3 flex flex-wrap items-center gap-2 text-sm text-graphite">
                     <span>{c.phone ?? 'sem telefone'}</span>·<span>{c.email ?? 'sem email'}</span>
                     <span className="flex-1" />
@@ -122,13 +133,13 @@ export function Clientes() {
                       </thead>
                       <tbody>
                         {matched.map((p) => (
-                          <tr key={p.id} className="border-t border-slate-200/70">
+                          <tr key={p.id} className="border-t border-line">
                             <td className="py-2 pr-4 font-medium">{p.policy_number}</td>
                             <td className="pr-4">{insurerName(p.insurer_id)}</td>
                             <td className="pr-4">{p.line}</td>
                             <td className="pr-4">{p.insured_object ?? '—'}</td>
                             <td className="pr-4">{String(p.renewal_month).padStart(2, '0')}</td>
-                            <td className="text-right font-semibold">{formatEUR(p.annual_premium)}</td>
+                            <td className="text-right font-semibold"><Money v={p.annual_premium} /></td>
                           </tr>
                         ))}
                       </tbody>

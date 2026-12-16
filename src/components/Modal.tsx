@@ -15,17 +15,17 @@ export function Modal({ open, title, onClose, children, footer }: {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="card max-h-[92dvh] w-full overflow-y-auto rounded-b-none sm:max-w-lg sm:rounded-2xl"
+        className="max-h-[92dvh] w-full overflow-y-auto rounded-t-[22px] bg-white shadow-2xl sm:max-w-lg sm:rounded-[22px]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="sticky top-0 flex items-center justify-between border-b border-slate-100 bg-white px-5 py-4">
+        <div className="sticky top-0 flex items-center justify-between  bg-white px-5 py-4">
           <h2 className="text-base font-bold">{title}</h2>
-          <button className="btn-ghost px-2" onClick={onClose} aria-label="Fechar">
+          <button className="circle-btn" onClick={onClose} aria-label="Fechar">
             <X className="size-5" />
           </button>
         </div>
         <div className="space-y-4 px-5 py-4">{children}</div>
-        {footer && <div className="flex justify-end gap-2 border-t border-slate-100 px-5 py-4">{footer}</div>}
+        {footer && <div className="flex justify-end gap-2 border-t border-line px-5 py-4">{footer}</div>}
       </div>
     </div>
   )
