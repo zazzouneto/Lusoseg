@@ -65,7 +65,16 @@ export function Login() {
   }
 
   async function doActivate() {
-    await activate(code, name)
+    try {
+      await activate(code, name)
+    } catch (e) {
+      // Código apagado/usado/expirado: não voltar a sugeri-lo neste aparelho.
+      if (/inválido|usado|expirou/i.test(errMsg(e))) {
+        localStorage.removeItem(CODE_KEY)
+        setCode('LSG-')
+      }
+      throw e
+    }
     localStorage.removeItem(CODE_KEY)
     localStorage.removeItem(NAME_KEY)
     toast('Mediadora ativada. Bem-vindo à Lusoseg!')
