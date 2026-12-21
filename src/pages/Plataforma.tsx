@@ -1,7 +1,7 @@
 import { errMsg } from '@/lib/errors'
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Building2, Check, CheckCircle2, LogIn, Copy, KeyRound, LogOut, Mail, Plus, Trash2, Users, X } from 'lucide-react'
+import { Building2, Check, CheckCircle2, LogIn, Copy, KeyRound, LogOut, Mail, Pencil, Plus, Trash2, Users, X } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { APP_URL, isDemo } from '@/lib/supabase'
 import { formatDate } from '@/lib/format'
@@ -229,27 +229,29 @@ export function Plataforma() {
         {tenants.length === 0 ? <Empty>Nenhuma mediadora ativada ainda.</Empty> : (
           <ul className="divide-y divide-line">
             {tenants.map((t) => (
-              <li key={t.id} className="flex items-center gap-3 py-2.5">
+              <li key={t.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
                 <span className="grid size-11 shrink-0 place-items-center rounded-2xl bg-soft-2 text-accent"><Building2 className="size-5" /></span>
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 basis-48">
                   <p className="truncate font-semibold">{t.name}</p>
                   <p className="truncate text-xs text-graphite">
                     <span className="font-mono">{t.slug}</span> · {t.admins} na Direção · {t.clients} clientes{t.pending ? ` · ${t.pending} convite(s)` : ''}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  className="flex shrink-0 items-center gap-1 rounded-full bg-soft-2 px-3 py-1.5 text-sm font-bold text-navy"
-                  title="Alterar limite de promotores"
-                  onClick={() => { if (isDemo) { toast('Na versão real o limite muda-se aqui.'); return } setLimitOf(t); setNewLimit(t.max_promoters) }}
-                >
-                  <Users className="size-4 text-accent" /> {t.promoters}/{t.max_promoters}
-                </button>
-                {canOpen && (
-                  <button type="button" className="btn-primary shrink-0 px-3.5 py-1.5" disabled={opening !== null} onClick={() => void open(t)}>
-                    <LogIn className="size-4" /> {opening === t.id ? 'A abrir…' : 'Abrir'}
+                <div className="ml-auto flex items-center gap-2">
+                  <button
+                    type="button"
+                    className="btn-ghost shrink-0 px-3 py-1.5 text-sm"
+                    title="Alterar limite de promotores"
+                    onClick={() => { if (isDemo) { toast('Na versão real o limite muda-se aqui.'); return } setLimitOf(t); setNewLimit(t.max_promoters) }}
+                  >
+                    <Users className="size-4 text-accent" /> {t.promoters} de {t.max_promoters} promotores <Pencil className="size-3.5 text-accent" />
                   </button>
-                )}
+                  {canOpen && (
+                    <button type="button" className="btn-primary shrink-0 px-3.5 py-1.5" disabled={opening !== null} onClick={() => void open(t)}>
+                      <LogIn className="size-4" /> {opening === t.id ? 'A abrir…' : 'Abrir'}
+                    </button>
+                  )}
+                </div>
               </li>
             ))}
           </ul>
