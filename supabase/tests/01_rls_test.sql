@@ -427,6 +427,46 @@ exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if; 
 reset role;
 do $$ begin assert (select max_promoters from tenants where slug = 'segurgal') = 40; raise notice 'OK limite atualizado pelo dono'; end $$;
 
+-- ===================== Administrador ativa um código e entrega depois =====================
+insert into auth.users values ('f0000000-0000-0000-0000-000000000001', 'direcao@entrega.pt'), ('f0000000-0000-0000-0000-000000000002', 'promotor@entrega.pt');
+set role authenticated;
+set request.jwt.claim.sub = 'e0000000-0000-0000-0000-000000000001';
+select set_config('test.code3', public.platform_generate_code('{"tenant_name":"Entrega","slug":"entrega","members":[{"full_name":"D","email":"direcao@entrega.pt","role":"admin"},{"full_name":"P","email":"promotor@entrega.pt","role":"promoter"}]}'::jsonb), false);
+-- só o administrador do sistema; ninguém chama a função interna
+set request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000001';
+do $$ begin
+  perform public.platform_activate_code(current_setting('test.code3'));
+  raise exception 'FAIL Direção ativou pelo painel';
+exception when insufficient_privilege then raise notice 'OK Direção não ativa pelo painel'; end $$;
+do $$ begin
+  perform public.provision_tenant(current_setting('test.code3'));
+  raise exception 'FAIL função interna exposta';
+exception when insufficient_privilege then raise notice 'OK função interna fechada'; end $$;
+set request.jwt.claim.sub = 'e0000000-0000-0000-0000-000000000001';
+do $$ declare v uuid; begin
+  v := public.platform_activate_code(current_setting('test.code3'));
+  perform set_config('test.entrega', v::text, false);
+  assert not exists (select 1 from profiles where id = auth.uid()), 'administrador sem perfil';
+  perform public.platform_open_tenant(v);
+  assert (select count(*) from pending_members) = 2 and (select count(*) from insurers) = 10 and (select count(*) from profiles) = 0;
+  insert into clients (name) values ('Cliente carregado antes da entrega');
+  perform public.platform_open_tenant(null);
+  raise notice 'OK administrador ativa e prepara sem entrar na equipa';
+end $$;
+do $$ begin
+  perform public.platform_activate_code(current_setting('test.code3'));
+  raise exception 'FAIL código usado duas vezes';
+exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'OK código do painel é de uso único'; end $$;
+set request.jwt.claim.sub = 'f0000000-0000-0000-0000-000000000001';
+select public.accept_invite();
+do $$ begin assert public.is_admin() and (select count(*) from clients) = 1; raise notice 'OK Direção convidada recebe a carteira preparada'; end $$;
+set request.jwt.claim.sub = 'f0000000-0000-0000-0000-000000000002';
+select public.accept_invite();
+do $$ begin assert not public.is_admin() and (select count(*) from clients) = 0; raise notice 'OK promotor convidado não vê a carteira da Direção'; end $$;
+set request.jwt.claim.sub = 'e0000000-0000-0000-0000-000000000001';
+do $$ begin assert (select count(*) from clients) = 0; perform public.platform_open_tenant(current_setting('test.entrega')::uuid); assert (select count(*) from clients) = 1; perform public.platform_open_tenant(null); raise notice 'OK administrador continua a poder abrir após a entrega'; end $$;
+reset role;
+
 -- ===================== Faturação mensal por ramo (vista) =====================
 set role authenticated;
 set request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000001';

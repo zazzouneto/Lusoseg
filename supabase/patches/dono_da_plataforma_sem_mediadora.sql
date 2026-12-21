@@ -15,11 +15,14 @@ begin
   -- Deixa de pertencer a qualquer mediadora
   delete from public.profiles where id = v_user;
 
-  -- Apaga a mediadora de teste "segurgal" se não tiver mais ninguém
-  -- (leva consigo as seguradoras e quaisquer dados de teste criados nela)
+  -- Apaga a mediadora de teste "segurgal" só se estiver vazia: sem equipa, sem convites e
+  -- sem clientes. Uma mediadora ativada pelo administrador ainda não tem equipa, mas já tem
+  -- convites e carteira, e não pode ser apagada.
   delete from public.tenants t
    where t.slug = 'segurgal'
-     and not exists (select 1 from public.profiles p where p.tenant_id = t.id);
+     and not exists (select 1 from public.profiles p where p.tenant_id = t.id)
+     and not exists (select 1 from public.pending_members m where m.tenant_id = t.id)
+     and not exists (select 1 from public.clients c where c.tenant_id = t.id);
 
   -- Códigos por usar de tentativas anteriores
   delete from public.activation_codes where redeemed_at is null;

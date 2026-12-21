@@ -35,8 +35,8 @@ grant execute on function public.current_profile_id() to authenticated;
 create or replace function public.enforce_tenant_and_owner()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
-  if auth.uid() is null then
-    return new;  -- service role / seeds
+  if auth.uid() is null or coalesce(current_setting('lusoseg.system', true), '') = 'on' then
+    return new;  -- service role / seeds / criação de uma mediadora (indicam a mediadora certa)
   end if;
   new.tenant_id := public.current_tenant_id();
   if tg_table_name in ('clients', 'leads') and not public.is_admin() then
