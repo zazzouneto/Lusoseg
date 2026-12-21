@@ -21,7 +21,7 @@ function shift(period: string, delta: number) {
 export function FolhaPonto() {
   const { profile } = useAuth()
   const { clients, timesheets, setTimesheetStatus, updateClient } = useData()
-  const { promoterName } = useLookups()
+  const { promoterName, authorName } = useLookups()
   const toast = useToast()
   const [period, setPeriod] = useState(currentPeriod())
   const [adding, setAdding] = useState(false)
@@ -121,7 +121,7 @@ export function FolhaPonto() {
                     <p className="truncate text-sm text-graphite">
                       {profile?.role === 'admin' && client.promoter_id && `${promoterName(client.promoter_id)} · `}
                       {ts?.confirmed_at
-                        ? `Confirmada a ${new Date(ts.confirmed_at).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' })} por ${promoterName(ts.confirmed_by)}`
+                        ? `Confirmada a ${new Date(ts.confirmed_at).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' })} por ${authorName(ts.confirmed_by)}`
                         : due ? (late ? `Atrasada desde ${formatDate(due)}` : `Entrega a ${formatDate(due)}`) : 'Sem data de entrega'}
                     </p>
                   </div>

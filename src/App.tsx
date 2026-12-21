@@ -14,7 +14,7 @@ import { Sinistros } from '@/pages/Sinistros'
 import { Plataforma, PlataformaStandalone } from '@/pages/Plataforma'
 
 export function App() {
-  const { profile, loading, session, isPlatformAdmin } = useAuth()
+  const { profile, loading, session, isPlatformAdmin, viewingTenant } = useAuth()
 
   if (loading) {
     return <div className="flex h-full items-center justify-center font-brand text-2xl font-bold text-navy">Lusoseg</div>
@@ -25,7 +25,7 @@ export function App() {
 
   const isAdmin = profile.role === 'admin'
   return (
-    <DataProvider>
+    <DataProvider key={profile.tenant_id}>
       <Routes>
         <Route element={<Layout />}>
           <Route index element={<Dashboard />} />
@@ -40,7 +40,7 @@ export function App() {
           {isAdmin && <Route path="relatorios-comissao" element={<Batimento />} />}
           {isAdmin && <Route path="batimento" element={<Navigate to="/relatorios-comissao" replace />} />}
           {/* Painel Impact Force: só o dono da plataforma (protegido também na BD). */}
-          {isPlatformAdmin && <Route path="impact-force" element={<Plataforma />} />}
+          {isPlatformAdmin && !viewingTenant && <Route path="impact-force" element={<Plataforma />} />}
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
       </Routes>

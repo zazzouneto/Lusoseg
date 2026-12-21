@@ -585,6 +585,8 @@ export function useLookups() {
     const c = new Map(clients.map((x) => [x.id, x]))
     return {
       promoterName: (id: string | null) => (id ? (p.get(id) ?? '—') : '—'),
+      /** Autor de notas e confirmações: sem perfil = administrador do sistema (Impact Force). */
+      authorName: (id: string | null) => (id ? (p.get(id) ?? '—') : 'Administrador do sistema'),
       insurerName: (id: string | null) => (id ? (i.get(id) ?? '—') : '—'),
       client: (id: string) => c.get(id),
     }

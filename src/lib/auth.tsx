@@ -16,6 +16,10 @@ interface AuthApi {
   needsSetup: boolean
   /** Dono da plataforma (Impact Force): vê o painel de códigos. Nunca na demonstração. */
   isPlatformAdmin: boolean
+  /** Administrador do sistema com uma mediadora aberta: vê e faz o mesmo que a Direção, sem perfil na equipa. */
+  viewingTenant: boolean
+  /** Administrador do sistema: abre uma mediadora; null fecha-a e volta ao painel. */
+  openTenant: (tenantId: string | null) => Promise<void>
   /** Ativa a mediadora com o código comprado; quem ativa fica como Direção. */
   activate: (code: string, fullName: string) => Promise<void>
   /** Modo demo: entrar como um perfil da base local (exemplo ou zerada). */
@@ -39,6 +43,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(!isDemo)
   const [needsSetup, setNeedsSetup] = useState(false)
   const [platformAdmin, setPlatformAdmin] = useState(false)
+  const [viewingTenant, setViewingTenant] = useState(false)
   const [version, setVersion] = useState(0)
 
   useEffect(() => {
@@ -59,6 +64,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setProfile(null)
       setNeedsSetup(false)
       setPlatformAdmin(false)
+      setViewingTenant(false)
       return
     }
     let cancelled = false
@@ -72,17 +78,46 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const { error } = await sb.rpc('accept_invite')
         if (!error) data = (await read()).data
       }
+      const isOwner = !owner.error && owner.data === true
+      // Administrador do sistema sem perfil: a base de dados diz que mediadora tem aberta (se alguma).
+      const opened = !data && isOwner ? ((await sb.rpc('current_tenant_id')).data as string | null) : null
       if (cancelled) return
+      setPlatformAdmin(isOwner)
+      setViewingTenant(!!opened)
+      if (opened) {
+        setProfile({ id: session.user.id, tenant_id: opened, role: 'admin', full_name: 'Administrador', phone: null, active: true })
+        setNeedsSetup(false)
+        setLoading(false)
+        return
+      }
       // Perfil desativado → sem acesso.
       setProfile(data && data.active ? (data as Profile) : null)
       setNeedsSetup(!data)
-      setPlatformAdmin(!owner.error && owner.data === true)
       setLoading(false)
     })()
     return () => {
       cancelled = true
     }
   }, [session, version])
+
+  // A mediadora aberta é a mesma em todos os separadores e aparelhos do administrador. Se mudou
+  // noutro lado, recarrega ao voltar a este, para nunca gravar dados na mediadora errada.
+  const openedId = viewingTenant ? profile?.tenant_id : undefined
+  useEffect(() => {
+    if (!supabase || !openedId) return
+    const sb = supabase
+    const check = async () => {
+      if (document.visibilityState !== 'visible') return
+      const { data, error } = await sb.rpc('current_tenant_id')
+      if (!error && data !== openedId) setVersion((v) => v + 1)
+    }
+    window.addEventListener('focus', check)
+    document.addEventListener('visibilitychange', check)
+    return () => {
+      window.removeEventListener('focus', check)
+      document.removeEventListener('visibilitychange', check)
+    }
+  }, [openedId])
 
   const api: AuthApi = {
     session,
@@ -91,6 +126,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     needsSetup,
     // O painel de licenças nunca aparece na demonstração.
     isPlatformAdmin: isDemo ? false : platformAdmin,
+    viewingTenant: !isDemo && viewingTenant,
+    async openTenant(tenantId) {
+      if (!supabase) return
+      const { error } = await supabase.rpc('platform_open_tenant', { p_tenant: tenantId })
+      if (error) throw error
+      setVersion((v) => v + 1)
+    },
     async signUp(email, password) {
       if (!supabase) return false
       const { data, error } = await supabase.auth.signUp({ email, password, options: { emailRedirectTo: location.origin + import.meta.env.BASE_URL } })
@@ -115,6 +157,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (error) throw error
     },
     async signOut() {
+      // Ao sair fecha a mediadora: o próximo login do administrador começa no painel.
+      if (supabase && viewingTenant) await supabase.rpc('platform_open_tenant', { p_tenant: null })
       if (supabase) await supabase.auth.signOut()
       sessionStorage.removeItem(SESSION_KEY)
       setProfile(null)
