@@ -467,18 +467,6 @@ set request.jwt.claim.sub = 'e0000000-0000-0000-0000-000000000001';
 do $$ begin assert (select count(*) from clients) = 0; perform public.platform_open_tenant(current_setting('test.entrega')::uuid); assert (select count(*) from clients) = 1; perform public.platform_open_tenant(null); raise notice 'OK administrador continua a poder abrir após a entrega'; end $$;
 reset role;
 
--- ===================== Faturação mensal por ramo (vista) =====================
-set role authenticated;
-set request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000001';
-do $$ begin
-  assert (select count(*) from insurer_upload_lines) > 0, 'Direção vê os totais por ramo';
-  assert (select total from insurer_upload_lines l join insurer_uploads u on u.id = l.upload_id where u.period = '2027-03' and l.line = 'Automóvel') = 310, 'ramo vem da apólice';
-  raise notice 'OK vista de faturação por ramo';
-end $$;
-set request.jwt.claim.sub = 'b0000000-0000-0000-0000-000000000001';
-do $$ begin assert (select count(*) from insurer_upload_lines) = 0; raise notice 'OK promotor não vê a faturação das listas'; end $$;
-reset role;
-
 -- ===================== Comissionistas sem acesso à app =====================
 reset request.jwt.claim.sub;
 insert into auth.users (id, email) values ('d0000000-0000-0000-0000-0000000000c1', 'conta@livre.pt');
@@ -533,3 +521,15 @@ do $$ begin assert (select count(*) from policies where policy_number = 'COM-1')
 reset role; reset request.jwt.claim.sub;
 delete from auth.users where id = 'b0000000-0000-0000-0000-000000000002';
 do $$ begin assert not exists (select 1 from profiles where id = 'b0000000-0000-0000-0000-000000000002'); raise notice 'OK apagar a conta apaga o perfil'; end $$;
+
+-- ===================== Faturação mensal por ramo (vista) =====================
+set role authenticated;
+set request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000001';
+do $$ begin
+  assert (select count(*) from insurer_upload_lines) > 0, 'Direção vê os totais por ramo';
+  assert (select total from insurer_upload_lines l join insurer_uploads u on u.id = l.upload_id where u.period = '2027-03' and l.line = 'Automóvel') = 310, 'ramo vem da apólice';
+  raise notice 'OK vista de faturação por ramo';
+end $$;
+set request.jwt.claim.sub = 'b0000000-0000-0000-0000-000000000001';
+do $$ begin assert (select count(*) from insurer_upload_lines) = 0; raise notice 'OK promotor não vê a faturação das listas'; end $$;
+reset role;
