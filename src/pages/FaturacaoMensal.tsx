@@ -19,7 +19,13 @@ const shift = (period: string, delta: number) => {
 const label = (p: string) => `${MONTHS[Number(p.slice(5)) - 1]} ${p.slice(2, 4)}`
 const pct = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1).replace('.', ',')}%`
 
-type Mode = 'seguradora' | 'ramo'
+type Mode = 'seguradora' | 'ramo' | 'anos'
+type Grain = 'mes' | 'trimestre' | 'semestre'
+const GRAIN_BUCKETS: Record<Grain, { label: string; months: number[] }[]> = {
+  mes: MONTHS.map((m, i) => ({ label: m, months: [i + 1] })),
+  trimestre: [1, 2, 3, 4].map((q) => ({ label: `${q}.º trim.`, months: [q * 3 - 2, q * 3 - 1, q * 3] })),
+  semestre: [1, 2].map((h) => ({ label: `${h}.º sem.`, months: Array.from({ length: 6 }, (_, i) => (h - 1) * 6 + i + 1) })),
+}
 
 /**
  * Visão geral (Direção): faturação de cada mês segundo as listas validadas no Batimento,
@@ -32,6 +38,10 @@ export function FaturacaoMensal() {
   const [insurer, setInsurer] = useState('')
   const [lines, setLines] = useState<UploadLineTotal[] | null>(null)
   const [linesError, setLinesError] = useState(false)
+  const [grain, setGrain] = useState<Grain>('mes')
+  const years = useMemo(() => [...new Set(uploads.map((u) => Number(u.period.slice(0, 4))))].sort((a, b) => b - a), [uploads])
+  const [yearSel, setYearSel] = useState<number | null>(null)
+  const year = yearSel ?? years[0] ?? Number(currentPeriod().slice(0, 4))
 
   // Só volta a pedir os ramos quando as listas mudam (a função muda a cada atualização da store).
   const fetchLines = useRef(getUploadLines)
@@ -78,20 +88,55 @@ export function FaturacaoMensal() {
     return { data, series, last, total: last ? monthTotal(last) : 0, prevMonth, ly, breakdown, empty: scoped.length === 0 }
   }, [uploads, lines, months, mode, insurer, insurerName])
 
+  // Faturação periódica: ano escolhido vs. ano anterior, por mês, trimestre ou semestre.
+  const yoy = useMemo(() => {
+    const total = (y: number, months: number[]) =>
+      round2(uploads.filter((u) => Number(u.period.slice(0, 4)) === y && months.includes(Number(u.period.slice(5)))).reduce((s, u) => s + u.total_premium, 0))
+    const data = GRAIN_BUCKETS[grain].map((b) => ({ mes: b.label, [String(year - 1)]: total(year - 1, b.months), [String(year)]: total(year, b.months) }))
+    // Acumulado: só os meses que o ano escolhido já tem, para comparar o mesmo período.
+    const have = [...new Set(uploads.filter((u) => Number(u.period.slice(0, 4)) === year).map((u) => Number(u.period.slice(5))))]
+    const cur = total(year, have)
+    const prev = total(year - 1, have)
+    return { data, cur, prev, months: have.length }
+  }, [uploads, year, grain])
+
   const vsPrev = chart.prevMonth ? ((chart.total - chart.prevMonth) / chart.prevMonth) * 100 : null
   const vsLy = chart.ly ? ((chart.total - chart.ly) / chart.ly) * 100 : null
 
   return (
-    <Panel title="Faturação mensal das listas" hint="listas validadas no Batimento · últimos 12 meses" className="lg:col-span-2">
+    <Panel
+      title={mode === 'anos' ? 'Faturação periódica' : 'Faturação mensal das listas'}
+      hint={mode === 'anos' ? `relatórios de comissão validados · ${year} vs. ${year - 1}` : 'relatórios de comissão validados · últimos 12 meses'}
+      className="lg:col-span-2"
+    >
       <div className="mb-3 flex flex-wrap items-center gap-2">
-        <Segmented<Mode> value={mode} onChange={setMode} options={[{ id: 'seguradora', label: 'Por seguradora' }, { id: 'ramo', label: 'Por ramo' }]} />
+        <Segmented<Mode> value={mode} onChange={setMode} options={[{ id: 'seguradora', label: 'Por seguradora' }, { id: 'ramo', label: 'Por ramo' }, { id: 'anos', label: 'Ano vs. ano' }]} />
+        {mode === 'anos' && (
+          <>
+            <select className="pill-select" value={year} onChange={(e) => setYearSel(Number(e.target.value))} aria-label="Ano">
+              {[...new Set([...years, Number(currentPeriod().slice(0, 4)) + 1])].sort((a, b) => b - a).map((y) => <option key={y} value={y}>{y} vs. {y - 1}</option>)}
+            </select>
+            <select className="pill-select" value={grain} onChange={(e) => setGrain(e.target.value as Grain)} aria-label="Período">
+              <option value="mes">Por mês</option>
+              <option value="trimestre">Por trimestre</option>
+              <option value="semestre">Por semestre</option>
+            </select>
+          </>
+        )}
         {mode === 'ramo' && (
           <select className="pill-select" value={insurer} onChange={(e) => setInsurer(e.target.value)} aria-label="Seguradora">
             <option value="">Todas as seguradoras</option>
             {insurerIds.map((id) => <option key={id} value={id}>{insurerName(id)}</option>)}
           </select>
         )}
-        {chart.last && (
+        {mode === 'anos' && yoy.months > 0 && (
+          <div className="ml-auto text-right">
+            <p className="text-xs text-graphite">{year} · {yoy.months} {yoy.months === 1 ? 'mês' : 'meses'} com listas</p>
+            <p className="text-lg font-extrabold text-navy"><Money v={yoy.cur} /></p>
+            {yoy.prev > 0 && <p className="text-xs font-semibold"><Delta v={((yoy.cur - yoy.prev) / yoy.prev) * 100} text={`vs. ${year - 1} (mesmos meses)`} /></p>}
+          </div>
+        )}
+        {mode !== 'anos' && chart.last && (
           <div className="ml-auto text-right">
             <p className="text-xs text-graphite">{label(chart.last)}</p>
             <p className="text-lg font-extrabold text-navy"><Money v={chart.total} /></p>
@@ -103,8 +148,26 @@ export function FaturacaoMensal() {
         )}
       </div>
 
-      {chart.empty ? (
-        <Empty>Ainda não há listas validadas nos últimos 12 meses. <Link to="/batimento" className="font-semibold text-accent">Carregar a primeira lista</Link></Empty>
+      {mode === 'anos' ? (
+        yoy.data.every((d) => !d[String(year)] && !d[String(year - 1)]) ? (
+          <Empty>Sem listas validadas em {year - 1} nem em {year}. <Link to="/relatorios-comissao" className="font-semibold text-accent">Carregar um relatório</Link></Empty>
+        ) : (
+          <div className="money h-72">
+            <ResponsiveContainer>
+              <BarChart data={yoy.data}>
+                <CartesianGrid vertical={false} stroke="#EEF2FA" />
+                <XAxis dataKey="mes" tick={{ fontSize: 12, fill: '#525C6E' }} axisLine={false} tickLine={false} />
+                <YAxis tickFormatter={(v: number) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v))} tick={{ fontSize: 12, fill: '#525C6E' }} width={40} axisLine={false} tickLine={false} />
+                <Tooltip formatter={(v) => formatEUR(Number(v))} cursor={{ fill: '#EEF2FA' }} />
+                <Legend wrapperStyle={{ fontSize: 12 }} iconType="circle" iconSize={9} />
+                <Bar dataKey={String(year - 1)} fill="#A9B7E0" radius={[6, 6, 0, 0]} />
+                <Bar dataKey={String(year)} fill="#232B54" radius={[6, 6, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )
+      ) : chart.empty ? (
+        <Empty>Ainda não há listas validadas nos últimos 12 meses. <Link to="/relatorios-comissao" className="font-semibold text-accent">Carregar o primeiro relatório</Link></Empty>
       ) : mode === 'ramo' && linesError ? (
         <Empty>Falta atualizar a base de dados para ver os ramos (patch <code>2026-12-21_faturacao_mensal.sql</code>).</Empty>
       ) : (

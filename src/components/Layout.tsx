@@ -16,10 +16,10 @@ const NAV = [
   { to: '/clientes', label: 'Clientes' },
   { to: '/leads', label: 'Leads' },
   { to: '/lembretes', label: 'Lembretes' },
-  { to: '/folha-ponto', label: 'Folha de Ponto' },
+  { to: '/folhas-ferias', label: 'Folhas de Férias' },
   { to: '/sinistros', label: 'Sinistros' },
   { to: '/equipa', label: 'Equipa', adminOnly: true },
-  { to: '/batimento', label: 'Batimento', adminOnly: true },
+  { to: '/relatorios-comissao', label: 'Relatórios de Comissão', adminOnly: true },
   { to: '/impact-force', label: 'Impact Force', platformOnly: true },
 ]
 
@@ -45,7 +45,7 @@ function Hero() {
     const r = bucketReminders(leads)
     return {
       volume: policies.filter((p) => p.active).reduce((a, p) => a + p.annual_premium, 0),
-      pipeline: leads.filter((l) => ['novo', 'em_cotacao', 'proposta_enviada'].includes(l.stage)).reduce((a, l) => a + l.estimated_premium, 0),
+      pipeline: leads.filter((l) => l.stage === 'novo').reduce((a, l) => a + l.estimated_premium, 0),
       today: r.today.length,
       overdue: r.overdue.length,
     }

@@ -1,12 +1,13 @@
 import { errMsg } from '@/lib/errors'
 import { useMemo, useState } from 'react'
 import { Modal } from '@/components/Modal'
-import { Check, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react'
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react'
 import { useData, useLookups } from '@/data/store'
 import { useAuth } from '@/lib/auth'
-import { MONTHS, currentPeriod } from '@/lib/format'
+import { MONTHS, currentPeriod, formatDate, todayISO } from '@/lib/format'
+import { feriasAlerts, feriasDueDate } from '@/lib/ferias'
 import { TIMESHEET_STATUS, type TimesheetStatus } from '@/lib/types'
-import { Avatar, Badge, Empty, Field, Panel, ProgressBar, Segmented } from '@/components/ui'
+import { Avatar, Badge, DateChip, Empty, Field, Panel, ProgressBar, Segmented } from '@/components/ui'
 import { useToast } from '@/components/Toast'
 
 const FULL_MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro']
@@ -25,13 +26,17 @@ export function FolhaPonto() {
   const [period, setPeriod] = useState(currentPeriod())
   const [adding, setAdding] = useState(false)
   const [removing, setRemoving] = useState<{ id: string; name: string } | null>(null)
+  const [dating, setDating] = useState<{ id: string; name: string; date: string } | null>(null)
+  const today = todayISO()
+  const alerts = useMemo(() => feriasAlerts(clients, timesheets, today), [clients, timesheets, today])
   const [y, m] = period.split('-').map(Number)
 
   const rows = useMemo(() => {
     const byClient = new Map(timesheets.filter((t) => t.period === period).map((t) => [t.client_id, t]))
     return clients
       .filter((c) => c.requires_timesheet)
-      .map((c) => ({ client: c, ts: byClient.get(c.id), status: (byClient.get(c.id)?.status ?? 'pendente') as TimesheetStatus }))
+      .map((c) => ({ client: c, ts: byClient.get(c.id), status: (byClient.get(c.id)?.status ?? 'pendente') as TimesheetStatus, due: feriasDueDate(c, period) }))
+      .sort((a, b) => (a.due ?? '9999').localeCompare(b.due ?? '9999') || a.client.name.localeCompare(b.client.name))
   }, [clients, timesheets, period])
 
   const done = rows.filter((r) => r.status === 'realizada').length
@@ -57,7 +62,33 @@ export function FolhaPonto() {
         <button className="btn-primary size-10 p-0 sm:w-auto sm:px-4" aria-label="Adicionar cliente" onClick={() => setAdding(true)}><Plus className="size-4" /> <span className="hidden sm:inline">Cliente</span></button>
       </div>
 
-      <Panel title="Folha de Ponto" hint={`confirmação mensal · ${MONTHS[m - 1].toLowerCase()} ${y}`}>
+      {alerts.overdue.length + alerts.today.length + alerts.next7.length > 0 && (
+        <Panel title={<span className="flex items-center gap-2"><CalendarDays className="size-4 text-warn" /> Alertas de entrega</span>} hint="pela data de cada cliente">
+          <ul className="divide-y divide-line">
+            {[...alerts.overdue, ...alerts.today, ...alerts.next7].map((a) => {
+              const late = a.due < today
+              const isToday = a.due === today
+              return (
+                <li key={`${a.client.id}-${a.period}`} className="flex items-center gap-3 py-2.5">
+                  <DateChip iso={a.due} tone={late ? 'text-danger' : isToday ? 'text-warn' : ''} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold">{a.client.name}</p>
+                    <p className={`truncate text-sm ${late ? 'text-danger' : isToday ? 'text-warn' : 'text-graphite'}`}>
+                      {late ? 'Atrasada' : isToday ? 'Entrega hoje' : `Entrega a ${formatDate(a.due)}`} · folha de {FULL_MONTHS[Number(a.period.slice(5)) - 1].toLowerCase()}
+                      {profile?.role === 'admin' && a.client.promoter_id && ` · ${promoterName(a.client.promoter_id)}`}
+                    </p>
+                  </div>
+                  <button className="circle-btn hover:border-ok hover:bg-ok hover:text-white" title="Marcar como realizada" aria-label="Marcar como realizada" onClick={() => void setTimesheetStatus(a.client.id, a.period, 'realizada').then(() => toast(`Folha de férias de ${a.client.name} realizada.`), (e) => toast(errMsg(e, 'Erro ao atualizar.'), 'error'))}>
+                    <Check className="size-4" />
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        </Panel>
+      )}
+
+      <Panel title="Folhas de Férias" hint={`entrega mensal · ${MONTHS[m - 1].toLowerCase()} ${y}`}>
         <div className="mb-1 flex justify-between text-sm font-semibold">
           <span>{done} de {rows.length} clientes confirmados</span>
           <span className={pct === 100 ? 'text-ok' : 'text-warn'}>{pct}%</span>
@@ -67,24 +98,31 @@ export function FolhaPonto() {
         {rows.length === 0 ? (
           <div className="mt-4">
             <Empty>
-              Ainda não há clientes com folha de ponto mensal.{' '}
+              Ainda não há clientes com folha de férias mensal.{' '}
               <button className="font-semibold text-accent" onClick={() => setAdding(true)}>Adicionar o primeiro</button>
             </Empty>
           </div>
         ) : (
           <ul className="mt-4 divide-y divide-line">
-            {rows.map(({ client, ts, status }) => {
+            {rows.map(({ client, ts, status, due }) => {
               const st = TIMESHEET_STATUS[status]
+              const late = !!due && status !== 'realizada' && due < today
               return (
                 <li key={client.id} className="flex items-center gap-3 py-2.5">
-                  <Avatar name={client.name} />
+                  <button
+                    title="Alterar a data de entrega"
+                    aria-label="Alterar a data de entrega"
+                    onClick={() => setDating({ id: client.id, name: client.name, date: client.timesheet_date ?? today })}
+                  >
+                    {due ? <DateChip iso={due} tone={late ? 'text-danger' : due === today && status !== 'realizada' ? 'text-warn' : ''} /> : <Avatar name={client.name} />}
+                  </button>
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold">{client.name}</p>
                     <p className="truncate text-sm text-graphite">
                       {profile?.role === 'admin' && client.promoter_id && `${promoterName(client.promoter_id)} · `}
                       {ts?.confirmed_at
                         ? `Confirmada a ${new Date(ts.confirmed_at).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' })} por ${promoterName(ts.confirmed_by)}`
-                        : 'Por confirmar'}
+                        : due ? (late ? `Atrasada desde ${formatDate(due)}` : `Entrega a ${formatDate(due)}`) : 'Sem data de entrega'}
                     </p>
                   </div>
                   <button onClick={() => void set(client.id, st.next)} title="Avançar estado">
@@ -111,7 +149,7 @@ export function FolhaPonto() {
       {adding && <AddTimesheetClient onClose={() => setAdding(false)} />}
       <Modal
         open={!!removing}
-        title="Tirar da folha de ponto?"
+        title="Tirar das folhas de férias?"
         onClose={() => setRemoving(null)}
         footer={
           <>
@@ -121,7 +159,7 @@ export function FolhaPonto() {
               onClick={async () => {
                 try {
                   await updateClient(removing!.id, { requires_timesheet: false })
-                  toast(`${removing!.name} saiu da folha de ponto.`)
+                  toast(`${removing!.name} saiu das folhas de férias.`)
                 } catch (e) {
                   toast(errMsg(e, 'Erro ao atualizar.'), 'error')
                 }
@@ -135,11 +173,42 @@ export function FolhaPonto() {
       >
         <p className="text-sm">{removing?.name} deixa de aparecer no controlo mensal. O histórico dos meses anteriores mantém-se.</p>
       </Modal>
+      <Modal
+        open={!!dating}
+        title="Data de entrega"
+        onClose={() => setDating(null)}
+        footer={
+          <>
+            <button className="btn-ghost" onClick={() => setDating(null)}>Cancelar</button>
+            <button
+              className="btn-primary"
+              disabled={!dating?.date}
+              onClick={async () => {
+                try {
+                  await updateClient(dating!.id, { timesheet_date: dating!.date })
+                  toast(`Entrega de ${dating!.name} a ${formatDate(dating!.date)}, todos os meses ao dia ${Number(dating!.date.slice(8))}.`)
+                } catch (e) {
+                  toast(errMsg(e, 'Erro ao atualizar.'), 'error')
+                }
+                setDating(null)
+              }}
+            >
+              Guardar
+            </button>
+          </>
+        }
+      >
+        <p className="text-sm">{dating?.name}</p>
+        <Field label="Data de entrega da folha de férias">
+          <input type="date" className="input" value={dating?.date ?? ''} onChange={(e) => dating && setDating({ ...dating, date: e.target.value })} />
+        </Field>
+        <p className="text-xs text-graphite">Repete-se todos os meses nesse dia. O Linco e a Central de Lembretes avisam quando a data chega.</p>
+      </Modal>
     </div>
   )
 }
 
-/** Adicionar um cliente à folha de ponto: um que já existe, ou um cliente novo. */
+/** Adicionar um cliente às folhas de férias (um que já existe, ou um cliente novo), com a data de entrega. */
 function AddTimesheetClient({ onClose }: { onClose: () => void }) {
   const { profile } = useAuth()
   const { clients, profiles, saveClient, updateClient } = useData()
@@ -148,20 +217,21 @@ function AddTimesheetClient({ onClose }: { onClose: () => void }) {
   const [tab, setTab] = useState<'existente' | 'novo'>(available.length ? 'existente' : 'novo')
   const [clientId, setClientId] = useState(available[0]?.id ?? '')
   const [f, setF] = useState({ name: '', nif: '', phone: '', promoter_id: '' })
+  const [date, setDate] = useState(todayISO())
   const nifOk = !f.nif || /^\d{9}$/.test(f.nif)
   const isAdmin = profile?.role === 'admin'
 
   async function save() {
     try {
       if (tab === 'existente') {
-        await updateClient(clientId, { requires_timesheet: true })
+        await updateClient(clientId, { requires_timesheet: true, timesheet_date: date })
       } else {
         await saveClient({
-          name: f.name.trim(), nif: f.nif || null, phone: f.phone || null, requires_timesheet: true,
+          name: f.name.trim(), nif: f.nif || null, phone: f.phone || null, requires_timesheet: true, timesheet_date: date,
           ...(isAdmin && f.promoter_id ? { promoter_id: f.promoter_id } : {}),
         })
       }
-      toast('Cliente adicionado à folha de ponto.')
+      toast(`Cliente adicionado às folhas de férias: entrega todos os meses ao dia ${Number(date.slice(8))}.`)
       onClose()
     } catch (e) {
       toast(errMsg(e, 'Erro ao guardar.'), 'error')
@@ -171,12 +241,12 @@ function AddTimesheetClient({ onClose }: { onClose: () => void }) {
   return (
     <Modal
       open
-      title="Adicionar à folha de ponto"
+      title="Nova folha de férias"
       onClose={onClose}
       footer={
         <>
           <button className="btn-ghost" onClick={onClose}>Cancelar</button>
-          <button className="btn-primary" disabled={tab === 'existente' ? !clientId : !f.name.trim() || !nifOk} onClick={() => void save()}>Adicionar</button>
+          <button className="btn-primary" disabled={!date || (tab === 'existente' ? !clientId : !f.name.trim() || !nifOk)} onClick={() => void save()}>Adicionar</button>
         </>
       }
     >
@@ -192,11 +262,11 @@ function AddTimesheetClient({ onClose }: { onClose: () => void }) {
         available.length ? (
           <Field label="Cliente">
             <select className="input" value={clientId} onChange={(e) => setClientId(e.target.value)}>
-              {available.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              {available.map((c) => <option key={c.id} value={c.id}>{c.name}{c.nif ? ` · NIF ${c.nif}` : ''}</option>)}
             </select>
           </Field>
         ) : (
-          <p className="text-sm text-graphite">Todos os clientes já estão na folha de ponto. Crie um cliente novo.</p>
+          <p className="text-sm text-graphite">Todos os clientes já estão nas folhas de férias. Crie um cliente novo.</p>
         )
       ) : (
         <>
@@ -218,6 +288,10 @@ function AddTimesheetClient({ onClose }: { onClose: () => void }) {
           )}
         </>
       )}
+      <Field label="Data de entrega">
+        <input type="date" className="input" value={date} onChange={(e) => setDate(e.target.value)} />
+        <span className="mt-1 block text-xs text-graphite">Repete-se todos os meses nesse dia; os alertas seguem esta data.</span>
+      </Field>
     </Modal>
   )
 }

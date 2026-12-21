@@ -46,7 +46,7 @@ export function Login() {
   // Demo
   const [mode, setModeState] = useState<DemoMode>(getMode())
   const [version, setVersion] = useState(0)
-  const users = useMemo(() => loadDb(mode).profiles.filter((p) => p.active), [mode, version])
+  const users = useMemo(() => loadDb(mode).profiles.filter((p) => p.active && p.app_access !== false), [mode, version])
   const [userId, setUserId] = useState('')
   const selected = users.find((u) => u.id === userId) ?? users[0]
 
@@ -58,7 +58,7 @@ export function Login() {
     if (!isDemo) return
     const perfil = new URLSearchParams(location.search).get('perfil')
     if (!perfil) return
-    const p = loadDb('exemplo').profiles.find((x) => x.active && x.role === (perfil === 'promotor' ? 'promoter' : 'admin'))
+    const p = loadDb('exemplo').profiles.find((x) => x.active && x.app_access !== false && x.role === (perfil === 'promotor' ? 'promoter' : 'admin'))
     history.replaceState(null, '', location.pathname)
     if (p) demoSignIn('exemplo', p.id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -232,7 +232,7 @@ export function Login() {
     )
     cta = { label: busy ? 'A criar…' : 'Criar conta', icon: <UserPlus className="size-5" />, disabled: busy }
   } else if (isDemo) {
-    const exemplo = loadDb('exemplo').profiles.filter((p) => p.active)
+    const exemplo = loadDb('exemplo').profiles.filter((p) => p.active && p.app_access !== false)
     const admin = exemplo.find((p) => p.role === 'admin')
     const promoter = exemplo.find((p) => p.role === 'promoter')
     body = (
@@ -244,7 +244,7 @@ export function Login() {
           {admin && (
             <QuickLogin
               title="Entrar como Direção"
-              text="Toda a carteira, equipa e batimento"
+              text="Toda a carteira, equipa e relatórios de comissão"
               onClick={() => demoSignIn('exemplo', admin.id)}
             />
           )}

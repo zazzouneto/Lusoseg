@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router-dom'
 import { ChevronDown, Plus, Search } from 'lucide-react'
 import { useData, useLookups } from '@/data/store'
 import { useAuth } from '@/lib/auth'
-import { MONTHS, normalize } from '@/lib/format'
+import { MONTHS, normalize, todayISO } from '@/lib/format'
 import { Money } from '@/lib/privacy'
 import { LINES, type Client } from '@/lib/types'
 import { Avatar, Empty, Field, PageHeader } from '@/components/ui'
@@ -191,6 +191,12 @@ export function Clientes() {
       <ClientModal
         open={newClient}
         onClose={() => setNewClient(false)}
+        clients={clients}
+        onUseExisting={(c) => {
+          setNewClient(false)
+          setOpen(c.id)
+          setPolicyFor(c)
+        }}
         isAdmin={isAdmin}
         promoters={promoters.map((p) => ({ id: p.id, name: p.full_name }))}
         onSave={async (c) => {
@@ -222,15 +228,19 @@ export function Clientes() {
   )
 }
 
-function ClientModal({ open, onClose, onSave, isAdmin, promoters }: {
+function ClientModal({ open, onClose, onSave, isAdmin, promoters, clients, onUseExisting }: {
   open: boolean
   onClose: () => void
+  clients: Client[]
+  /** O NIF já existe: as apólices juntam-se a esse cliente (um NIF, várias apólices). */
+  onUseExisting: (c: Client) => void
   onSave: (c: Partial<Client> & { name: string }) => void
   isAdmin: boolean
   promoters: { id: string; name: string }[]
 }) {
-  const [f, setF] = useState({ name: '', nif: '', phone: '', email: '', promoter_id: '', requires_timesheet: false })
+  const [f, setF] = useState({ name: '', nif: '', phone: '', email: '', promoter_id: '', requires_timesheet: false, timesheet_date: todayISO() })
   const nifOk = !f.nif || /^\d{9}$/.test(f.nif)
+  const sameNif = f.nif.length === 9 ? clients.find((c) => c.nif === f.nif) : undefined
   return (
     <Modal
       open={open}
@@ -241,11 +251,11 @@ function ClientModal({ open, onClose, onSave, isAdmin, promoters }: {
           <button className="btn-ghost" onClick={onClose}>Cancelar</button>
           <button
             className="btn-primary"
-            disabled={!f.name.trim() || !nifOk}
+            disabled={!f.name.trim() || !nifOk || !!sameNif}
             onClick={() =>
               onSave({
                 name: f.name.trim(), nif: f.nif || null, phone: f.phone || null, email: f.email || null,
-                requires_timesheet: f.requires_timesheet, ...(isAdmin && f.promoter_id ? { promoter_id: f.promoter_id } : {}),
+                requires_timesheet: f.requires_timesheet, timesheet_date: f.requires_timesheet ? f.timesheet_date || null : null, ...(isAdmin && f.promoter_id ? { promoter_id: f.promoter_id } : {}),
               })
             }
           >
@@ -258,6 +268,12 @@ function ClientModal({ open, onClose, onSave, isAdmin, promoters }: {
       <Field label="NIF / NIPC">
         <input className="input" inputMode="numeric" maxLength={9} value={f.nif} onChange={(e) => setF({ ...f, nif: e.target.value.replace(/\D/g, '') })} />
         {!nifOk && <span className="mt-1 block text-xs text-danger">O NIF tem 9 dígitos.</span>}
+        {sameNif && (
+          <span className="mt-1 block rounded-xl bg-amber-50 p-2 text-xs text-warn">
+            Este NIF já é de <strong>{sameNif.name}</strong>. Um contribuinte pode ter várias apólices:{' '}
+            <button type="button" className="font-bold text-accent underline" onClick={() => onUseExisting(sameNif)}>juntar a apólice a este cliente</button>.
+          </span>
+        )}
       </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Telemóvel"><input className="input" inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
@@ -273,8 +289,14 @@ function ClientModal({ open, onClose, onSave, isAdmin, promoters }: {
       )}
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={f.requires_timesheet} onChange={(e) => setF({ ...f, requires_timesheet: e.target.checked })} />
-        Exige confirmação mensal de folha de ponto
+        Entrega mensal de folha de férias
       </label>
+      {f.requires_timesheet && (
+        <Field label="Data de entrega da folha de férias">
+          <input type="date" className="input" value={f.timesheet_date} onChange={(e) => setF({ ...f, timesheet_date: e.target.value })} />
+          <span className="mt-1 block text-xs text-graphite">Repete-se todos os meses nesse dia.</span>
+        </Field>
+      )}
     </Modal>
   )
 }

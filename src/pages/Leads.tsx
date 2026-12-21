@@ -50,7 +50,7 @@ export function Leads() {
     <>
       <PageHeader
         title="Leads"
-        subtitle={<>{leads.length} leads · pipeline <Money v={leads.filter((l) => ['novo', 'em_cotacao', 'proposta_enviada'].includes(l.stage)).reduce((s, l) => s + l.estimated_premium, 0)} className="font-bold text-navy" /></>}
+        subtitle={<>{leads.length} leads · pipeline <Money v={leads.filter((l) => l.stage === 'novo').reduce((s, l) => s + l.estimated_premium, 0)} className="font-bold text-navy" /></>}
         actions={
           <>
             <Segmented
@@ -149,11 +149,12 @@ export function Leads() {
 
 function LeadModal({ lead, onClose }: { lead: Partial<Lead>; onClose: () => void }) {
   const { profile } = useAuth()
-  const { insurers, profiles, saveLead } = useData()
+  const { insurers, profiles, clients, saveLead } = useData()
   const toast = useToast()
   const [f, setF] = useState<Partial<Lead>>(lead)
   const set = (patch: Partial<Lead>) => setF((x) => ({ ...x, ...patch }))
   const isAdmin = profile?.role === 'admin'
+  const sameNif = f.nif?.length === 9 ? clients.find((c) => c.nif === f.nif) : undefined
 
   async function save() {
     if (!f.name?.trim()) return
@@ -177,7 +178,10 @@ function LeadModal({ lead, onClose }: { lead: Partial<Lead>; onClose: () => void
       <Field label="Nome"><input className="input" value={f.name ?? ''} onChange={(e) => set({ name: e.target.value })} /></Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="WhatsApp"><input className="input" inputMode="tel" value={f.whatsapp ?? ''} onChange={(e) => set({ whatsapp: e.target.value || null })} /></Field>
-        <Field label="NIF / NIPC"><input className="input" inputMode="numeric" maxLength={9} value={f.nif ?? ''} onChange={(e) => set({ nif: e.target.value.replace(/\D/g, '') || null })} /></Field>
+        <Field label="NIF / NIPC">
+          <input className="input" inputMode="numeric" maxLength={9} value={f.nif ?? ''} onChange={(e) => set({ nif: e.target.value.replace(/\D/g, '') || null })} />
+          {sameNif && <span className="mt-1 block text-xs text-accent">Cliente existente: {sameNif.name}. A lead fica associada a este NIF.</span>}
+        </Field>
         <Field label="Ramo">
           <select className="input" value={f.line ?? ''} onChange={(e) => set({ line: e.target.value || null })}>
             <option value="">—</option>

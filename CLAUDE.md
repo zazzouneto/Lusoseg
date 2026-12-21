@@ -147,7 +147,7 @@ src/
 ├── data/store.tsx          # camada de dados única (Supabase + Realtime ou MODO DEMO)
 ├── data/demo.ts            # dados fictícios do modo demo
 ├── components/             # Layout (topo + faixa de destaque), Modal, Toast, WhatsApp, ui (Panel, Kpi, Avatar, DateChip, ProgressBar, Segmented)
-└── pages/                  # Dashboard, Clientes, Leads, Lembretes, FolhaPonto, Sinistros, Equipa, Batimento
+└── pages/                  # Dashboard, Comissoes, FaturacaoMensal, Clientes, Leads, Lembretes, FolhaPonto (Folhas de Férias), Sinistros, Equipa, Batimento (Relatórios de Comissão)
 ```
 
 ### Linguagem visual (família Impact Force: Vitapulse / Zazzou's Finance)
@@ -161,10 +161,20 @@ src/
 * Etiqueta "Demo" no topo quando em modo demo.
 * **Linco** (lince-ibérico) é a mascote: `public/linco.webp` (corpo inteiro) e `public/linco-avatar.webp`; componentes em `components/Linco.tsx`. **Linco flutuante** no canto inferior direito (`LincoAdvisor`): alertas e conselhos do dia com atalhos, dica do dia e ligação ao suporte; abre sozinho uma vez por sessão se houver alertas. O WhatsApp de suporte fica logo acima. Também no ecrã de login.
 
+### Regras de dez/2026 (patch `supabase/patches/2026-12-21_regras_comissoes_ferias.sql`)
+* **Funil de leads:** `Novo` → `Fechado (Aguardando Lista)` → `Confirmado` / `Perdido`. "Em Cotação" e "Proposta Enviada" saíram (`normalizeStage` passa leads antigas a Novo; o enum mantém os valores).
+* **Folhas de Férias** (antes "Folha de Ponto", rota `/folhas-ferias`): `clients.timesheet_date` = data de entrega, repete todos os meses nesse dia (`lib/ferias.ts`). Alertas atrasada / hoje / 7 dias na página, na Visão geral, nos Lembretes e no Linco.
+* **Associação por NIF:** um contribuinte = um cliente com várias apólices. Não se cria cliente com NIF repetido (o formulário oferece juntar a apólice ao existente); a lead com NIF de um cliente fica ligada a ele. No relatório, uma apólice só coincide com outra pelo nº (ou, com o mesmo NIF, quando um nº prolonga o outro, ex. `FR-20201/01`); nº diferente = apólice nova associada ao cliente do NIF.
+* **Seguradoras:** + Lusitania, Victoria, MGEN.
+* **Sinistros:** nº do processo opcional (pode ser acrescentado depois); só a Direção abre/edita (RLS); o promotor só acompanha. Ficha do sinistro tem "Informar promotor" (WhatsApp).
+* **Relatórios de Comissão** (antes "Batimento", rota `/relatorios-comissao`): coluna opcional **Comissão** por linha; ao validar, ecrã para a Direção indicar o promotor de cada apólice nova (`promoter_id` nas linhas); as apólices em falta ficam gravadas (`status = 'em_falta'`) e o mês seguinte mostra as que faltaram e também não vieram ("Seguimento das apólices em falta").
+* **Comissões dos promotores** (Visão geral, `pages/Comissoes.tsx`, `lib/comissoes.ts`): gerada = comissão das apólices dos clientes do promotor; bruta = gerada × `profiles.commission_rate` (50% por omissão, 40% para quem for definido na Equipa; só a Direção altera); líquida = bruta − 2%. Tabela do mês + evolução. Promotores **sem acesso à app** (`app_access: false`) existem só na demo por agora.
+* **Faturação periódica:** modo "Ano vs. ano" (mês/trimestre/semestre). **Volume da carteira por período** de renovação, por promotor.
+
 ### Sinistros
-* `claims` (nº do processo único por mediadora, cliente, apólice, seguradora, estado `aberto`/`em_curso`/`encerrado`) + `claim_notes`.
+* `claims` (nº do processo opcional, único por mediadora quando existe, cliente, apólice, seguradora, estado `aberto`/`em_curso`/`encerrado`) + `claim_notes`.
 * **Aviso de 3 em 3 dias só para a Direção** (`next_check_date`): definido ao abrir (abertura + 3), reposto a hoje + 3 a cada nota ou "Sem novidades", limpo ao encerrar. Os promotores não veem o aviso.
-* Notas: só a Direção escreve (RLS); o promotor do cliente lê-as como "Observações da Direção". Promotor e Direção podem abrir sinistros.
+* Notas: só a Direção escreve (RLS); o promotor do cliente lê-as como "Observações da Direção". Só a Direção abre sinistros.
 
 ### Batimento de listas (implementado, só Direção)
 * `lib/batimento.ts`: leitura de CSV (`;`/`,`, UTF-8 ou Windows-1252) e `.xlsx` (`read-excel-file`, carregado só quando preciso), deteção da linha de títulos, sugestão do mapa de colunas por sinónimos e `reconcile()`.
@@ -194,6 +204,7 @@ src/
 
 ### Pendentes conhecidos (próximos passos)
 * Validar o fluxo de ativação/convites num projeto Supabase real.
+* Promotores sem acesso à app no Supabase (hoje `profiles` exige conta).
 * Branding white-label (cores/logótipo) a partir da BD.
 * Edição/remoção de clientes e apólices; ligação lead → cliente ao confirmar.
 * Integrar os protótipos HTML de `prototypes/` quando forem adicionados (comparar UI).

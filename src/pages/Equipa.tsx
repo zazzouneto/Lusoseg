@@ -8,11 +8,13 @@ import { whatsappLink } from '@/lib/format'
 import { Modal } from '@/components/Modal'
 import { Money } from '@/lib/privacy'
 import { Avatar, Badge, Empty, Field, PageHeader, Panel, ProgressBar } from '@/components/ui'
+import { rateOf } from '@/lib/comissoes'
+import { COMMISSION_DEDUCTION } from '@/lib/types'
 import { useToast } from '@/components/Toast'
 
 /** Gestão de promotores (apenas Direção). Em Supabase, novos membros entram por convite (pending_members). */
 export function Equipa() {
-  const { profiles, clients, policies, leads, setProfileActive, tenant, pendingMembers, cancelInvite } = useData()
+  const { profiles, clients, policies, leads, setProfileActive, updateProfile, tenant, pendingMembers, cancelInvite } = useData()
   const toast = useToast()
   const [adding, setAdding] = useState(false)
   const [params, setParams] = useSearchParams()
@@ -95,9 +97,28 @@ export function Equipa() {
                 <p className="flex items-center gap-2 truncate font-semibold">
                   {p.full_name}
                   {p.active ? <Badge className="bg-emerald-50 text-ok">Ativo</Badge> : <Badge className="bg-slate-100 text-graphite">Inativo</Badge>}
+                  {p.app_access === false && <Badge className="bg-soft-2 text-graphite">Sem acesso à app</Badge>}
                 </p>
-                <p className="text-xs text-graphite">
-                  {clients.filter((c) => c.promoter_id === p.id).length} clientes · {leads.filter((l) => l.promoter_id === p.id).length} leads
+                <p className="flex flex-wrap items-center gap-x-2 text-xs text-graphite">
+                  {clients.filter((c) => c.promoter_id === p.id).length} clientes · {leads.filter((l) => l.promoter_id === p.id).length} leads ·
+                  <label className="inline-flex items-center gap-1">
+                    comissão
+                    <select
+                      className="rounded-full border border-line bg-white px-2 py-0.5 text-xs font-semibold text-navy"
+                      value={String(Math.round(rateOf(p) * 100))}
+                      aria-label={`Comissão de ${p.full_name}`}
+                      onChange={async (e) => {
+                        try {
+                          await updateProfile(p.id, { commission_rate: Number(e.target.value) / 100 })
+                          toast(`${p.full_name}: ${e.target.value}% da comissão.`)
+                        } catch (err) {
+                          toast(errMsg(err, 'Erro ao atualizar.'), 'error')
+                        }
+                      }}
+                    >
+                      {RATES.map((r) => <option key={r} value={r}>{r}%</option>)}
+                    </select>
+                  </label>
                 </p>
               </div>
               <div className="hidden sm:block"><ProgressBar pct={Math.round((volume / max) * 100)} tone="bg-accent" /></div>
@@ -123,6 +144,8 @@ export function Equipa() {
     </>
   )
 }
+
+const RATES = [30, 35, 40, 45, 50, 55, 60]
 
 function inviteText(name: string, email: string) {
   return `Olá ${name.split(' ')[0]}! Foi convidado para a Lusoseg. Abra ${APP_URL}, toque em "Fui convidado" e crie a conta com o email ${email}.`
@@ -157,15 +180,19 @@ function InviteShare({ name, email, phone }: { name: string; email: string; phon
 function AddMember({ onClose }: { onClose: () => void }) {
   const { addMember } = useData()
   const toast = useToast()
-  const [f, setF] = useState({ full_name: '', email: '', phone: '', role: 'promoter' as 'admin' | 'promoter' })
+  const [f, setF] = useState({ full_name: '', email: '', phone: '', role: 'promoter' as 'admin' | 'promoter', rate: '50', noAccess: false })
   const [busy, setBusy] = useState(false)
-  const emailOk = /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email)
+  const noAccess = f.role === 'promoter' && f.noAccess
+  const emailOk = noAccess ? !f.email || /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email) : /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email)
 
   async function save() {
     setBusy(true)
     try {
-      await addMember({ full_name: f.full_name.trim(), email: f.email.trim(), phone: f.phone || null, role: f.role })
-      toast(isDemo ? `${f.full_name.trim()} entrou na equipa.` : `Convite criado: ${f.full_name.trim()} cria a conta com ${f.email.trim()}.`)
+      await addMember({
+        full_name: f.full_name.trim(), email: f.email.trim(), phone: f.phone || null, role: f.role,
+        ...(f.role === 'promoter' ? { commission_rate: Number(f.rate) / 100, app_access: !f.noAccess } : {}),
+      })
+      toast(isDemo || noAccess ? `${f.full_name.trim()} entrou na equipa.` : `Convite criado: ${f.full_name.trim()} cria a conta com ${f.email.trim()}.`)
       onClose()
     } catch (e) {
       toast(errMsg(e, 'Erro ao adicionar.'), 'error')
@@ -183,14 +210,14 @@ function AddMember({ onClose }: { onClose: () => void }) {
         <>
           <button className="btn-ghost" onClick={onClose}>Cancelar</button>
           <button className="btn-primary" disabled={busy || !f.full_name.trim() || !emailOk} onClick={() => void save()}>
-            <UserPlus className="size-4" /> {isDemo ? 'Adicionar' : 'Criar convite'}
+            <UserPlus className="size-4" /> {isDemo || noAccess ? 'Adicionar' : 'Criar convite'}
           </button>
         </>
       }
     >
       <Field label="Nome completo"><input className="input" value={f.full_name} onChange={(e) => setF({ ...f, full_name: e.target.value })} /></Field>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Email"><input className="input" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
+        <Field label={noAccess ? 'Email (opcional)' : 'Email'}><input className="input" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
         <Field label="Telemóvel"><input className="input" inputMode="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} /></Field>
       </div>
       <Field label="Papel">
@@ -199,8 +226,24 @@ function AddMember({ onClose }: { onClose: () => void }) {
           <option value="admin">Direção (vê toda a mediadora)</option>
         </select>
       </Field>
+      {f.role === 'promoter' && (
+        <>
+          <Field label="Comissão do promotor">
+            <select className="input" value={f.rate} onChange={(e) => setF({ ...f, rate: e.target.value })}>
+              {RATES.map((r) => <option key={r} value={r}>{r}% da comissão das suas apólices</option>)}
+            </select>
+            <span className="mt-1 block text-xs text-graphite">A comissão líquida desconta {Math.round(COMMISSION_DEDUCTION * 100)}% à bruta.</span>
+          </Field>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={f.noAccess} onChange={(e) => setF({ ...f, noAccess: e.target.checked })} />
+            Sem acesso à app (entra só nas comissões e na carteira)
+          </label>
+        </>
+      )}
       <p className="text-xs text-graphite">
-        {isDemo
+        {noAccess
+          ? 'Não recebe convite nem conta: a Direção gere os clientes e vê as comissões dele.'
+          : isDemo
           ? 'Na demonstração o membro fica logo disponível no ecrã de login.'
           : 'Fica um convite pendente. A pessoa abre a Lusoseg, toca em "Fui convidado" e cria a conta com este email; entra logo na sua mediadora. Pode enviar-lhe a mensagem por WhatsApp a partir da lista.'}
       </p>

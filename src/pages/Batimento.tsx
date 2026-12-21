@@ -9,10 +9,10 @@ import { WhatsAppAction } from '@/components/WhatsAppButton'
 import { Money } from '@/lib/privacy'
 import { MONTHS, currentPeriod, formatDate } from '@/lib/format'
 import {
-  BAT_FIELDS, countNewRecords, extractRows, findHeaderRow, guessMapping, newClientName, previousYearPeriod, readSheetFile, reconcile,
+  BAT_FIELDS, countNewRecords, extractRows, findHeaderRow, guessMapping, listCommission, newClientName, normPolicy, previousPeriod, previousYearPeriod, readSheetFile, reconcile, stillMissing,
   type BatResult, type ListRow, type Sheet,
 } from '@/lib/batimento'
-import type { ColumnMap, InsurerUploadRow } from '@/lib/types'
+import type { ColumnMap, InsurerUpload, InsurerUploadRow } from '@/lib/types'
 
 const shift = (period: string, delta: number) => {
   const [y, m] = period.split('-').map(Number)
@@ -31,11 +31,11 @@ const EXAMPLES = [
 ]
 
 /**
- * Batimento de listas (Direção): carregar a lista mensal da seguradora, mapear colunas,
- * cruzar com a carteira e com o mesmo mês do ano anterior, e validar.
+ * Relatórios de Comissão (Direção): carregar a lista mensal da seguradora, mapear colunas,
+ * cruzar com a carteira, com o mês anterior (apólices em falta) e com o mesmo mês do ano anterior, e validar.
  */
 export function Batimento() {
-  const { insurers, policies, clients, leads, columnMaps, uploads, saveColumnMap, getUploadRows, validateUpload } = useData()
+  const { insurers, policies, clients, leads, columnMaps, uploads, profiles, saveColumnMap, getUploadRows, validateUpload } = useData()
   const { insurerName, promoterName } = useLookups()
   const toast = useToast()
 
@@ -52,6 +52,10 @@ export function Batimento() {
   const [busy, setBusy] = useState(false)
   const [createNew, setCreateNew] = useState(true)
   const [dragging, setDragging] = useState(false)
+  const [prevMissing, setPrevMissing] = useState<InsurerUploadRow[] | null>(null)
+  /** Promotor indicado pela Direção para cada apólice nova (nº de apólice → id). */
+  const [assign, setAssign] = useState<Record<string, string>>({})
+  const [showAll, setShowAll] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -62,6 +66,21 @@ export function Batimento() {
   const lyPeriod = previousYearPeriod(period)
   const lyUpload = uploads.find((u) => u.insurer_id === insurerId && u.period === lyPeriod)
   const existing = uploads.find((u) => u.insurer_id === insurerId && u.period === period)
+  const prevPeriod = previousPeriod(period)
+  const prevUpload = uploads.find((u) => u.insurer_id === insurerId && u.period === prevPeriod)
+
+  // Apólices em falta na lista do mês anterior (para ver se voltaram nesta).
+  useEffect(() => {
+    let alive = true
+    if (!prevUpload) {
+      setPrevMissing(null)
+      return
+    }
+    void getUploadRows(prevUpload.id).then((rows) => alive && setPrevMissing(rows.filter((r) => r.status === 'em_falta')))
+    return () => {
+      alive = false
+    }
+  }, [prevUpload, getUploadRows])
 
   // Linhas do mesmo mês do ano anterior (base da comparação).
   useEffect(() => {
@@ -129,6 +148,16 @@ export function Batimento() {
   const leadsToConfirm = result ? result.fresh.filter((f) => f.lead) : []
   const toCreate = result ? countNewRecords(result.fresh) : { clients: 0, policies: 0 }
   const willCreate = createNew && toCreate.policies > 0
+  const commission = useMemo(() => listCommission(rows), [rows])
+  const followUp = useMemo(() => (result && prevMissing ? stillMissing(prevMissing, rows.map((r) => r.policy_number)) : null), [result, prevMissing, rows])
+  const promoters = profiles.filter((p) => p.role === 'promoter' && p.active)
+  const promoterFor = (f: NonNullable<typeof result>['fresh'][number]) => assign[f.row.policy_number] ?? f.client?.promoter_id ?? f.lead?.promoter_id ?? ''
+  const unassigned = result ? result.fresh.filter((f) => !promoterFor(f)).length : 0
+
+  function openValidation() {
+    setAssign({})
+    setConfirming(true)
+  }
 
   async function validate() {
     if (!result) return
@@ -148,12 +177,19 @@ export function Batimento() {
           leads_confirmadas: leadsToConfirm.length,
           clientes_criados: createNew ? toCreate.clients : 0,
           apolices_criadas: createNew ? toCreate.policies : 0,
+          ...(commission !== null ? { comissao: commission } : {}),
         },
         rows: [
           ...result.matched.map((m) => ({ ...m.row, policy_id: m.policy.id, status: 'coincide' as const })),
           ...result.fresh.map((f) => ({
             ...f.row, holder_name: f.client ? f.row.holder_name : newClientName(f),
             policy_id: null, status: 'nova' as const, client_id: f.client?.id ?? null, lead_id: f.lead?.id ?? null,
+            promoter_id: promoterFor(f) || null,
+          })),
+          // As em falta ficam registadas para o seguimento do mês seguinte.
+          ...result.missing.map((m) => ({
+            policy_number: m.policy.policy_number, policy_id: m.policy.id, premium: m.policy.annual_premium, commission: null,
+            nif: m.client?.nif ?? null, holder_name: m.client?.name ?? null, line: m.policy.line, status: 'em_falta' as const,
           })),
         ],
         createNew,
@@ -162,10 +198,11 @@ export function Batimento() {
       })
       toast(
         willCreate
-          ? `Batimento de ${periodLabel(period)} validado: ${plural(toCreate.policies, 'apólice registada', 'apólices registadas')}${toCreate.clients ? ` e ${plural(toCreate.clients, 'cliente novo', 'clientes novos')}` : ''}.`
-          : `Batimento de ${periodLabel(period)} validado.`,
+          ? `Relatório de ${periodLabel(period)} validado: ${plural(toCreate.policies, 'apólice registada', 'apólices registadas')}${toCreate.clients ? ` e ${plural(toCreate.clients, 'cliente novo', 'clientes novos')}` : ''}.`
+          : `Relatório de ${periodLabel(period)} validado.`,
       )
       setConfirming(false)
+      setAssign({})
       reset()
     } catch (e) {
       toast(errMsg(e, 'Erro ao validar.'), 'error')
@@ -181,7 +218,7 @@ export function Batimento() {
 
   return (
     <>
-      <PageHeader title="Batimento de Listas" subtitle="Lista mensal da seguradora vs. carteira e vs. o mesmo mês do ano anterior" />
+      <PageHeader title="Relatórios de Comissão" subtitle="Lista mensal da seguradora vs. carteira, vs. o mês anterior e vs. o mesmo mês do ano anterior" />
 
       {/* 1. Carregar */}
       <Panel title={<Step n={1}>Carregar a lista</Step>} hint="CSV ou Excel (.xlsx)">
@@ -305,7 +342,7 @@ export function Batimento() {
       {/* 3. Resultado */}
       {result && !editingMap && (
         <>
-          <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-5">
             <Kpi
               label={`Faturação ${periodLabel(period)}`}
               value={<Money v={result.total} />}
@@ -316,10 +353,41 @@ export function Batimento() {
                 </span>
               ) : 'sem base de comparação'}
             />
+            <Kpi label="Comissão da lista" value={commission !== null ? <Money v={commission} /> : '—'} hint={commission !== null ? 'base das comissões dos promotores' : 'mapeie a coluna da comissão'} tone="text-accent" />
             <Kpi label="Coincidentes" value={result.matched.length} hint={`${result.matched.filter((m) => m.via === 'nif').length} pelo NIF`} tone="text-ok" />
             <Kpi label="Em falta na lista" value={result.missing.length} hint="risco de anulação" tone={result.missing.length ? 'text-danger' : 'text-navy'} />
             <Kpi label="Novas na lista" value={result.fresh.length} hint={`${leadsToConfirm.length} lead(s) a confirmar`} tone="text-accent" />
           </div>
+
+          {followUp && (prevMissing?.length ?? 0) > 0 && (
+            <Panel className="mt-4" title={`Em falta em ${periodLabel(prevPeriod)}`} hint={`${followUp.back.length} voltaram · ${followUp.still.length} continuam em falta`}>
+              {followUp.still.length === 0 ? (
+                <Empty>Todas as apólices em falta em {periodLabel(prevPeriod)} voltaram a aparecer nesta lista.</Empty>
+              ) : (
+                <>
+                  <p className="mb-2 text-sm text-graphite">Faltaram em {periodLabel(prevPeriod)} e também não aparecem em {periodLabel(period)} (nem como coincidentes nem como novas):</p>
+                  <ul className="divide-y divide-line">
+                    {followUp.still.map((r) => {
+                      const pol = policies.find((p) => p.id === r.policy_id)
+                      const cl = clients.find((c) => c.id === pol?.client_id)
+                      return (
+                        <Row
+                          key={r.policy_number}
+                          title={cl?.name ?? r.holder_name ?? '—'}
+                          sub={<>{r.policy_number} · {pol?.line ?? r.line ?? '—'} · {promoterName(cl?.promoter_id ?? null)}</>}
+                          right={<Badge className="bg-red-50 text-danger"><AlertTriangle className="mr-1 size-3" />2 meses em falta</Badge>}
+                          action={<WhatsAppAction round phone={cl?.phone ?? null} text={`Olá! A sua apólice ${r.policy_number} da ${insurerName(insurerId)} não aparece nas listas dos últimos meses. Podemos confirmar se está tudo em ordem?`} />}
+                        />
+                      )
+                    })}
+                  </ul>
+                </>
+              )}
+              {followUp.back.length > 0 && (
+                <p className="mt-2 text-xs text-graphite">Voltaram: {followUp.back.map((r) => r.policy_number).join(', ')}.</p>
+              )}
+            </Panel>
+          )}
 
           <Panel
             className="mt-4"
@@ -452,27 +520,31 @@ export function Batimento() {
                     <span>
                       Registar <strong>{toCreate.policies}</strong> apólice(s) nova(s) na carteira
                       {toCreate.clients > 0 && <> e criar <strong>{toCreate.clients}</strong> cliente(s) novo(s)</>}
-                      <span className="block text-xs text-graphite">Com NIF, ramo, objeto, renovação e contactos da lista. Clientes sem lead ficam sem promotor: atribua-o em Clientes.</span>
+                      <span className="block text-xs text-graphite">Associadas pelo NIF ao cliente que já existe (um contribuinte pode ter várias apólices). O promotor de cada uma é indicado no passo seguinte.</span>
                     </span>
                   </label>
                 </li>
               )}
               <li className="flex gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-ok" /><span>Passar <strong>{leadsToConfirm.length}</strong> lead(s) de "Fechado (Aguardando Lista)" a "Confirmado na Seguradora"</span></li>
-              <li className="flex gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-ok" /><span>Guardar a lista como base para {periodLabel(shift(period, 12))}</span></li>
+              {result.fresh.length > 0 && <li className="flex gap-2"><UserPlus className="mt-0.5 size-4 shrink-0 text-accent" /><span>Indicar o promotor de <strong>{result.fresh.length}</strong> apólice(s) nova(s) no passo seguinte</span></li>}
+              <li className="flex gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-ok" /><span>Guardar a lista como base para {periodLabel(shift(period, 1))} (em falta) e {periodLabel(shift(period, 12))} (ano a ano)</span></li>
               {result.missing.length > 0 && <li className="flex gap-2 text-graphite"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-warn" /><span>{result.missing.length === 1 ? 'A apólice em falta fica ativa' : `As ${result.missing.length} apólices em falta ficam ativas`}: confirme com o cliente antes de anular.</span></li>}
             </ul>
             <div className="mt-4 flex justify-end">
-              <button type="button" className="btn-primary" onClick={() => setConfirming(true)}><CheckCircle2 className="size-4" /> Validar batimento</button>
+              <button type="button" className="btn-primary" onClick={openValidation}><CheckCircle2 className="size-4" /> Validar relatório</button>
             </div>
           </Panel>
         </>
       )}
 
       {/* Histórico */}
+      <MissingFollowUp uploads={uploads} insurerId={insurerId} />
+
       <Panel className="mt-4" title="Listas validadas" hint={`${uploads.length} carga(s)`}>
         {uploads.length === 0 ? <Empty>Ainda não há listas validadas. A primeira passa a ser a base do ano seguinte.</Empty> : (
+          <>
           <ul className="divide-y divide-line">
-            {[...uploads].sort((a, b) => b.period.localeCompare(a.period) || insurerName(a.insurer_id).localeCompare(insurerName(b.insurer_id))).map((u) => {
+            {[...uploads].sort((a, b) => b.period.localeCompare(a.period) || insurerName(a.insurer_id).localeCompare(insurerName(b.insurer_id))).slice(0, showAll ? undefined : 12).map((u) => {
               const d = u.previous_total ? ((u.total_premium - u.previous_total) / u.previous_total) * 100 : null
               return (
                 <li key={u.id} className="flex items-center gap-3 py-2.5">
@@ -482,7 +554,7 @@ export function Batimento() {
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold">{insurerName(u.insurer_id)}</p>
                     <p className="truncate text-xs text-graphite">
-                      {u.row_count} apólices{u.summary.em_falta ? ` · ${u.summary.em_falta} em falta` : ''}{u.summary.agravamentos ? ` · ${u.summary.agravamentos} agravamentos` : ''}{u.summary.clientes_criados ? ` · ${plural(u.summary.clientes_criados, 'cliente novo', 'clientes novos')}` : ''}
+                      {u.summary.comissao ? <>comissão <Money v={u.summary.comissao} /> · </> : null}{plural(u.row_count, 'apólice', 'apólices')}{u.summary.em_falta ? ` · ${u.summary.em_falta} em falta` : ''}{u.summary.agravamentos ? ` · ${u.summary.agravamentos} agravamentos` : ''}{u.summary.clientes_criados ? ` · ${plural(u.summary.clientes_criados, 'cliente novo', 'clientes novos')}` : ''}
                     </p>
                   </div>
                   <div className="text-right">
@@ -493,6 +565,12 @@ export function Batimento() {
               )
             })}
           </ul>
+          {uploads.length > 12 && (
+            <button type="button" className="mt-2 text-sm font-semibold text-accent" onClick={() => setShowAll((v) => !v)}>
+              {showAll ? 'Mostrar só as últimas 12' : `Ver as ${uploads.length} listas`}
+            </button>
+          )}
+          </>
         )}
       </Panel>
 
@@ -508,6 +586,35 @@ export function Batimento() {
             </>
           }
         >
+          {result.fresh.length > 0 && (
+            <div className="space-y-2">
+              <p className="text-sm font-semibold">Apólices novas: indique o promotor de cada uma</p>
+              <ul className="max-h-[45vh] divide-y divide-line overflow-y-auto rounded-2xl bg-soft-2 px-3">
+                {result.fresh.map((f) => (
+                  <li key={f.row.policy_number} className="grid gap-2 py-2.5 sm:grid-cols-[minmax(0,1fr)_190px] sm:items-center">
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold">{f.client?.name ?? newClientName(f)}</p>
+                      <p className="truncate text-xs text-graphite">
+                        {f.row.policy_number}{f.row.line ? ` · ${f.row.line}` : ''}{f.row.nif ? ` · NIF ${f.row.nif}` : ''} · <Money v={f.row.premium} />
+                        {f.client ? ' · cliente existente' : ' · cliente novo'}
+                      </p>
+                    </div>
+                    <select
+                      className="input py-1.5 text-sm"
+                      aria-label={`Promotor da apólice ${f.row.policy_number}`}
+                      value={promoterFor(f)}
+                      onChange={(e) => setAssign((a) => ({ ...a, [f.row.policy_number]: e.target.value }))}
+                    >
+                      <option value="">— Sem promotor (Direção) —</option>
+                      {promoters.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
+                    </select>
+                  </li>
+                ))}
+              </ul>
+              {unassigned > 0 && <p className="text-xs text-warn">{plural(unassigned, 'apólice fica', 'apólices ficam')} sem promotor (com a Direção).</p>}
+              <p className="text-xs text-graphite">O promotor fica responsável pelo cliente e passa a receber a comissão destas apólices.</p>
+            </div>
+          )}
           <p className="text-sm">
             Vão ser atualizados <strong>{premiumUpdates.length}</strong> prémio(s) e confirmadas <strong>{leadsToConfirm.length}</strong> lead(s).
             {willCreate && <> Ficam registadas <strong>{toCreate.policies}</strong> apólice(s) nova(s){toCreate.clients > 0 && <> e <strong>{toCreate.clients}</strong> cliente(s) novo(s)</>}.</>}
@@ -516,6 +623,77 @@ export function Batimento() {
         </Modal>
       )}
     </>
+  )
+}
+
+/**
+ * Seguimento das apólices em falta: as que faltaram num mês e que também não aparecem no
+ * relatório do mês seguinte (Janeiro → Fevereiro, Fevereiro → Março, …).
+ */
+function MissingFollowUp({ uploads, insurerId }: { uploads: InsurerUpload[]; insurerId: string }) {
+  const { getUploadRows, policies, clients } = useData()
+  const { insurerName, promoterName } = useLookups()
+  const [data, setData] = useState<{ from: string; to: string; missing: number; still: InsurerUploadRow[] }[] | null>(null)
+  const current = insurerId
+
+  useEffect(() => {
+    let alive = true
+    const mine = uploads.filter((u) => u.insurer_id === current).sort((a, b) => b.period.localeCompare(a.period)).slice(0, 7)
+    void Promise.all(mine.map((u) => getUploadRows(u.id).then((rows) => [u.period, rows] as const))).then((all) => {
+      if (!alive) return
+      const byPeriod = new Map(all)
+      const out = []
+      for (const [p, rows] of all) {
+        const prev = byPeriod.get(previousPeriod(p))
+        if (!prev) continue
+        const missing = prev.filter((r) => r.status === 'em_falta')
+        const listed = rows.filter((r) => r.status !== 'em_falta').map((r) => r.policy_number)
+        out.push({ from: previousPeriod(p), to: p, missing: missing.length, still: stillMissing(missing, listed).still })
+      }
+      setData(out)
+    })
+    return () => {
+      alive = false
+    }
+  }, [uploads, current])
+
+  if (!current) return null
+  const withMissing = data?.filter((d) => d.missing > 0) ?? []
+  return (
+    <Panel className="mt-4" title={`Seguimento das apólices em falta · ${insurerName(current)}`} hint="em falta num mês vs. relatório do mês seguinte">
+      {!data ? <Empty>A carregar…</Empty> : data.length === 0 ? (
+        <Empty>São precisos dois meses seguidos validados da {insurerName(current)} para comparar.</Empty>
+      ) : withMissing.length === 0 ? (
+        <Empty>Nos últimos {data.length} meses validados da {insurerName(current)} não faltou nenhuma apólice.</Empty>
+      ) : (
+        <ul className="divide-y divide-line">
+          {withMissing.map((d) => (
+            <li key={d.to} className="py-2.5">
+              <p className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="font-semibold">{periodLabel(d.from)} → {periodLabel(d.to)}</span>
+                <span className="text-graphite">{plural(d.missing, 'em falta', 'em falta')} em {periodLabel(d.from)}</span>
+                {(d.still.length
+                  ? <Badge className="bg-red-50 text-danger">{d.still.length} não apareceram em {periodLabel(d.to)}</Badge>
+                  : <Badge className="bg-emerald-50 text-ok">todas voltaram</Badge>)}
+              </p>
+              {d.still.length > 0 && (
+                <ul className="mt-1 space-y-0.5 text-xs text-graphite">
+                  {d.still.map((r) => {
+                    const pol = policies.find((p) => p.id === r.policy_id) ?? policies.find((p) => normPolicy(p.policy_number) === normPolicy(r.policy_number))
+                    const cl = clients.find((c) => c.id === pol?.client_id)
+                    return (
+                      <li key={r.policy_number}>
+                        <span className="font-mono">{r.policy_number}</span> · {cl?.name ?? r.holder_name ?? '—'} · {pol?.line ?? r.line ?? '—'} · {promoterName(cl?.promoter_id ?? null)} · <Money v={r.premium} />
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </Panel>
   )
 }
 
