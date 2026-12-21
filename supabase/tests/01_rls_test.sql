@@ -365,8 +365,54 @@ do $$ declare o jsonb; begin
   assert (select c->'plan'->>'slug' from jsonb_array_elements(o->'codes') c where c->>'code' = current_setting('test.code2')) = 'beira-seguros';
   raise notice 'OK visão geral de códigos e mediadoras';
 end $$;
--- dono não lê dados das mediadoras diretamente
+-- sem mediadora aberta, o dono não lê dados de nenhuma
 do $$ begin assert (select count(*) from clients) = 0 and (select count(*) from policies) = 0; raise notice 'OK dono não vê carteiras'; end $$;
+
+-- ---------- Administrador do sistema abre uma mediadora ----------
+select public.platform_open_tenant(current_setting('test.segurgal')::uuid);
+do $$ declare v_up uuid; v_claim uuid; begin
+  assert public.current_tenant_id() = current_setting('test.segurgal')::uuid and public.is_admin();
+  assert (select count(*) from clients) > 1 and (select count(*) from tenants) = 1, 'vê a carteira da mediadora aberta';
+  assert not exists (select 1 from clients where name = 'Cliente Outra'), 'não vê outra mediadora';
+  assert not exists (select 1 from profiles where id = auth.uid()), 'não ocupa lugar na equipa';
+  raise notice 'OK administrador vê só a mediadora aberta';
+
+  insert into clients (id, name, promoter_id) values ('10000000-0000-0000-0000-0000000000e1', 'Cliente do administrador', 'b0000000-0000-0000-0000-000000000001');
+  assert (select tenant_id from clients where id = '10000000-0000-0000-0000-0000000000e1') = current_setting('test.segurgal')::uuid;
+  insert into policies (client_id, policy_number, line, renewal_month) values ('10000000-0000-0000-0000-0000000000e1', 'ADM-1', 'Auto', 1);
+  insert into leads (name) values ('Lead do administrador');
+  insert into timesheet_confirmations (client_id, period, status) values ('10000000-0000-0000-0000-0000000000e1', '2026-12', 'realizada');
+  assert (select confirmed_at is not null and confirmed_by is null from timesheet_confirmations where client_id = '10000000-0000-0000-0000-0000000000e1');
+  insert into claims (client_id) values ('10000000-0000-0000-0000-0000000000e1') returning id into v_claim;
+  insert into claim_notes (claim_id, body) values (v_claim, 'nota do administrador');
+  insert into pending_members (email, full_name) values ('convite.adm@exemplo.pt', 'Convite');
+  delete from pending_members where email = 'convite.adm@exemplo.pt';
+  update profiles set commission_rate = commission_rate where id = 'b0000000-0000-0000-0000-000000000001';
+  v_up := public.validate_insurer_upload(jsonb_build_object('insurer_id', (select id from insurers where name = 'Fidelidade'), 'period', '2020-01', 'total_premium', 0), '[]'::jsonb, '[]'::jsonb, '{}'::uuid[]);
+  assert (select validated_by is null from insurer_uploads where id = v_up);
+  delete from insurer_uploads where id = v_up;
+  delete from leads where name = 'Lead do administrador';
+  delete from clients where id = '10000000-0000-0000-0000-0000000000e1';
+  raise notice 'OK administrador faz o mesmo que a Direção';
+end $$;
+select public.platform_open_tenant(null);
+do $$ begin assert (select count(*) from clients) = 0 and not public.is_admin(); raise notice 'OK ao fechar deixa de ver a carteira'; end $$;
+do $$ begin
+  perform public.platform_open_tenant('00000000-0000-0000-0000-0000000000ff');
+  raise exception 'FAIL abriu mediadora inexistente';
+exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'OK só abre mediadoras existentes'; end $$;
+-- Direção e promotor não conseguem abrir mediadoras
+set request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000001';
+do $$ begin
+  perform public.platform_open_tenant(current_setting('test.nova')::uuid);
+  raise exception 'FAIL Direção abriu outra mediadora';
+exception when insufficient_privilege then raise notice 'OK Direção não abre outras mediadoras'; end $$;
+set request.jwt.claim.sub = 'b0000000-0000-0000-0000-000000000001';
+do $$ begin
+  perform public.platform_open_tenant(current_setting('test.nova')::uuid);
+  raise exception 'FAIL promotor abriu mediadora';
+exception when insufficient_privilege then raise notice 'OK promotor não abre mediadoras'; end $$;
+set request.jwt.claim.sub = 'e0000000-0000-0000-0000-000000000001';
 select public.platform_set_max_promoters(current_setting('test.segurgal')::uuid, 40);
 do $$ begin
   -- a mediadora "nova" tem o Luiz ativo + o convite do Rui (2 lugares usados)

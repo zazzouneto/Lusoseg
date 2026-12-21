@@ -179,7 +179,7 @@ export function Sinistros() {
 function ClaimModal({ id, onClose }: { id: string; onClose: () => void }) {
   const { profile } = useAuth()
   const { claims, claimNotes, policies, addClaimNote, saveClaim } = useData()
-  const { client, insurerName, promoterName } = useLookups()
+  const { client, insurerName, promoterName, authorName } = useLookups()
   const toast = useToast()
   const [body, setBody] = useState('')
   const isAdmin = profile?.role === 'admin'
@@ -247,7 +247,7 @@ function ClaimModal({ id, onClose }: { id: string; onClose: () => void }) {
                 <i className="absolute -left-[23px] top-1.5 size-3 rounded-full border-2 border-white bg-accent" />
                 <p className="text-sm">{n.body}</p>
                 <p className="text-xs text-graphite">
-                  {new Date(n.created_at).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' })} · {promoterName(n.author_id)}
+                  {new Date(n.created_at).toLocaleString('pt-PT', { dateStyle: 'short', timeStyle: 'short' })} · {authorName(n.author_id)}
                 </p>
               </li>
             ))}

@@ -1,6 +1,7 @@
 import { errMsg } from '@/lib/errors'
 import { useCallback, useEffect, useState } from 'react'
-import { Building2, Check, Copy, KeyRound, LogOut, Mail, Plus, Trash2, Users, X } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { Building2, Check, LogIn, Copy, KeyRound, LogOut, Mail, Plus, Trash2, Users, X } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { APP_URL, isDemo } from '@/lib/supabase'
 import { formatDate } from '@/lib/format'
@@ -33,6 +34,11 @@ function shareText(c: { code: string; plan: Plan }) {
 /** Painel Impact Force: gerar códigos de ativação e acompanhar as mediadoras. */
 export function Plataforma() {
   const toast = useToast()
+  const navigate = useNavigate()
+  const { profile, openTenant } = useAuth()
+  // Só a conta sem mediadora própria abre as dos clientes.
+  const canOpen = !isDemo && !profile
+  const [opening, setOpening] = useState<string | null>(null)
   const [data, setData] = useState<Overview | null>(null)
   const [plan, setPlan] = useState<Plan>(emptyPlan)
   const [slugTouched, setSlugTouched] = useState(false)
@@ -69,6 +75,17 @@ export function Plataforma() {
       toast(errMsg(e, 'Erro ao gerar o código.'), 'error')
     } finally {
       setBusy(false)
+    }
+  }
+
+  async function open(t: TenantRow) {
+    setOpening(t.id)
+    try {
+      navigate('/')
+      await openTenant(t.id)
+    } catch (e) {
+      toast(errMsg(e, 'Erro ao abrir a mediadora.'), 'error')
+      setOpening(null)
     }
   }
 
@@ -209,6 +226,11 @@ export function Plataforma() {
                 >
                   <Users className="size-4 text-accent" /> {t.promoters}/{t.max_promoters}
                 </button>
+                {canOpen && (
+                  <button type="button" className="btn-primary shrink-0 px-3.5 py-1.5" disabled={opening !== null} onClick={() => void open(t)}>
+                    <LogIn className="size-4" /> {opening === t.id ? 'A abrir…' : 'Abrir'}
+                  </button>
+                )}
               </li>
             ))}
           </ul>

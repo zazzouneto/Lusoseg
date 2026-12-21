@@ -1,6 +1,6 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { Eye, EyeOff, LogOut, Plus } from 'lucide-react'
+import { ArrowLeft, Building2, Eye, EyeOff, LogOut, Plus } from 'lucide-react'
 import { GlobalSearch } from './GlobalSearch'
 import { LincoAdvisor } from './Linco'
 import { getMode } from '@/data/local'
@@ -10,6 +10,8 @@ import { usePrivacy, Money } from '@/lib/privacy'
 import { bucketReminders } from '@/lib/reminders'
 import { useData } from '@/data/store'
 import { SupportWhatsAppButton } from './WhatsAppButton'
+import { useToast } from './Toast'
+import { errMsg } from '@/lib/errors'
 
 const NAV = [
   { to: '/', label: 'Visão geral', end: true },
@@ -78,10 +80,42 @@ function Hero() {
   )
 }
 
+/** Administrador do sistema: lembra que mediadora está aberta e volta ao painel. */
+function TenantBar() {
+  const { openTenant } = useAuth()
+  const { tenant } = useData()
+  const toast = useToast()
+  const [busy, setBusy] = useState(false)
+  return (
+    <div className="mb-3 flex items-center gap-2 rounded-2xl bg-[#FBEFE3] px-3 py-2 text-sm text-warn">
+      <Building2 className="size-4 shrink-0" />
+      <p className="min-w-0 flex-1 truncate">
+        Está em <strong>{tenant?.name ?? '…'}</strong> como administrador
+      </p>
+      <button
+        type="button"
+        className="inline-flex shrink-0 items-center gap-1 font-bold"
+        disabled={busy}
+        onClick={async () => {
+          setBusy(true)
+          try {
+            await openTenant(null)
+          } catch (e) {
+            toast(errMsg(e, 'Erro ao voltar ao painel.'), 'error')
+            setBusy(false)
+          }
+        }}
+      >
+        <ArrowLeft className="size-4" /> Voltar ao painel
+      </button>
+    </div>
+  )
+}
+
 export function Layout() {
-  const { profile, signOut, isPlatformAdmin } = useAuth()
+  const { profile, signOut, isPlatformAdmin, viewingTenant } = useAuth()
   const navigate = useNavigate()
-  const nav = NAV.filter((n) => (!n.adminOnly || profile?.role === 'admin') && (!n.platformOnly || isPlatformAdmin))
+  const nav = NAV.filter((n) => (!n.adminOnly || profile?.role === 'admin') && (!n.platformOnly || (isPlatformAdmin && !viewingTenant)))
 
   return (
     <div className="min-h-full">
@@ -91,7 +125,7 @@ export function Layout() {
             <Logo size="size-9" />
             <Wordmark className="text-lg" />
             <span className="hidden rounded-full bg-soft-2 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-accent sm:inline">
-              {profile?.role === 'admin' ? 'Direção' : 'Promotor'}
+              {viewingTenant ? 'Administrador' : profile?.role === 'admin' ? 'Direção' : 'Promotor'}
             </span>
             {isDemo && (
               <span className="rounded-full bg-[#FBEFE3] px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-warn" title="Modo demonstração: dados guardados só neste aparelho">
@@ -126,6 +160,7 @@ export function Layout() {
         </header>
 
         <div className="pt-2">
+          {viewingTenant && <TenantBar />}
           <Hero />
         </div>
 

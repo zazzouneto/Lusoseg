@@ -188,16 +188,43 @@ create index if not exists claim_notes_claim_idx on public.claim_notes (claim_id
 -- -----------------------------------------------------------------------------
 -- 3. Funções auxiliares para RLS (security definer evita recursão nas políticas)
 -- -----------------------------------------------------------------------------
+-- Administradores do sistema (Impact Force). Não têm perfil em nenhuma mediadora.
+-- active_tenant_id = mediadora que o administrador tem aberta neste momento (secção 5e):
+-- enquanto estiver preenchido, vê e faz nela o mesmo que a Direção; a null, só vê o painel.
+create table if not exists public.platform_admins (
+  user_id     uuid primary key references auth.users (id) on delete cascade,
+  created_at  timestamptz not null default now()
+);
+alter table public.platform_admins enable row level security;
+revoke all on public.platform_admins from anon, authenticated;
+alter table public.platform_admins add column if not exists active_tenant_id uuid references public.tenants (id) on delete set null;
+
+-- Mediadora do utilizador: a do perfil ou, para um administrador do sistema sem perfil, a que abriu.
 create or replace function public.current_tenant_id()
 returns uuid language sql stable security definer set search_path = public as $$
   select tenant_id from public.profiles where id = auth.uid() and active
+  union all
+  select a.active_tenant_id from public.platform_admins a
+   where a.user_id = auth.uid() and a.active_tenant_id is not null
+     and not exists (select 1 from public.profiles where id = auth.uid())
 $$;
 
+-- Direção da mediadora atual (ou administrador do sistema com uma mediadora aberta).
 create or replace function public.is_admin()
 returns boolean language sql stable security definer set search_path = public as $$
   select exists (
     select 1 from public.profiles where id = auth.uid() and role = 'admin' and active
+  ) or exists (
+    select 1 from public.platform_admins a
+     where a.user_id = auth.uid() and a.active_tenant_id is not null
+       and not exists (select 1 from public.profiles where id = auth.uid())
   )
+$$;
+
+-- Autor a gravar nos registos: null quando é o administrador do sistema (não tem perfil).
+create or replace function public.current_profile_id()
+returns uuid language sql stable security definer set search_path = public as $$
+  select id from public.profiles where id = auth.uid()
 $$;
 
 -- O utilizador atual pode ver/editar o cliente? (admin do tenant ou promotor responsável)
@@ -211,8 +238,8 @@ returns boolean language sql stable security definer set search_path = public as
   )
 $$;
 
-revoke all on function public.current_tenant_id(), public.is_admin(), public.can_access_client(uuid) from public;
-grant execute on function public.current_tenant_id(), public.is_admin(), public.can_access_client(uuid) to authenticated;
+revoke all on function public.current_tenant_id(), public.is_admin(), public.current_profile_id(), public.can_access_client(uuid) from public;
+grant execute on function public.current_tenant_id(), public.is_admin(), public.current_profile_id(), public.can_access_client(uuid) to authenticated;
 
 -- -----------------------------------------------------------------------------
 -- 4. Triggers
@@ -245,6 +272,9 @@ begin
   if tg_table_name in ('clients', 'leads') and not public.is_admin() then
     new.promoter_id := auth.uid();
   end if;
+  if tg_table_name = 'insurer_uploads' then
+    if tg_op = 'INSERT' then new.validated_by := public.current_profile_id(); end if;
+  end if;
   return new;
 end $$;
 
@@ -271,7 +301,7 @@ begin
   new.updated_at := now();
   if new.status = 'realizada' and (tg_op = 'INSERT' or old.status is distinct from 'realizada') then
     new.confirmed_at := now();
-    new.confirmed_by := auth.uid();
+    new.confirmed_by := public.current_profile_id();
   elsif new.status <> 'realizada' then
     new.confirmed_at := null;
     new.confirmed_by := null;
@@ -315,7 +345,7 @@ create or replace function public.schedule_claim()
 returns trigger language plpgsql as $$
 begin
   if tg_op = 'INSERT' then
-    new.created_by := coalesce(new.created_by, auth.uid());
+    new.created_by := coalesce(new.created_by, public.current_profile_id());
     new.next_check_date := coalesce(new.next_check_date, new.opened_at + 3);
   end if;
   if new.status = 'encerrado' then
@@ -336,7 +366,9 @@ create trigger claims_schedule before insert or update on public.claims
 create or replace function public.on_claim_note()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
-  new.author_id := coalesce(auth.uid(), new.author_id);
+  if auth.uid() is not null then
+    new.author_id := public.current_profile_id();
+  end if;
   update public.claims
      set last_update_at = now(),
          status = case when status = 'aberto' then 'em_curso' else status end,
@@ -543,7 +575,7 @@ begin
       raise insufficient_privilege using message = 'Apenas a Direção pode convidar.';
     end if;
     new.tenant_id := public.current_tenant_id();
-    new.created_by := auth.uid();
+    new.created_by := public.current_profile_id();
   end if;
   if exists (select 1 from auth.users u join public.profiles p on p.id = u.id where lower(u.email) = new.email) then
     raise exception 'Este email já tem conta no Lusoseg.';
@@ -937,12 +969,7 @@ revoke all on public.activation_codes from anon, authenticated;
 --    insert into public.platform_admins (user_id)
 --    select id from auth.users where email = 'o-teu-email' on conflict do nothing;
 -- -----------------------------------------------------------------------------
-create table if not exists public.platform_admins (
-  user_id     uuid primary key references auth.users (id) on delete cascade,
-  created_at  timestamptz not null default now()
-);
-alter table public.platform_admins enable row level security;
-revoke all on public.platform_admins from anon, authenticated;
+-- (tabela criada na secção 3, porque as funções de RLS dependem dela)
 
 create or replace function public.is_platform_admin()
 returns boolean language sql stable security definer set search_path = public as $$
@@ -1028,6 +1055,27 @@ begin
   end if;
   update public.tenants set max_promoters = p_max where id = p_tenant;
 end $$;
+
+-- Abrir uma mediadora: o administrador do sistema passa a ver e fazer nela o mesmo que a
+-- Direção, sem perfil nem lugar na equipa. null = fechar e voltar só ao painel.
+create or replace function public.platform_open_tenant(p_tenant uuid)
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  if not public.is_platform_admin() then
+    raise exception 'Apenas a Impact Force.' using errcode = 'insufficient_privilege';
+  end if;
+  if p_tenant is not null then
+    if exists (select 1 from public.profiles where id = auth.uid()) then
+      raise exception 'Esta conta já pertence a uma mediadora.';
+    end if;
+    if not exists (select 1 from public.tenants where id = p_tenant) then
+      raise exception 'Mediadora inexistente.';
+    end if;
+  end if;
+  update public.platform_admins set active_tenant_id = p_tenant where user_id = auth.uid();
+end $$;
+revoke all on function public.platform_open_tenant(uuid) from public, anon;
+grant execute on function public.platform_open_tenant(uuid) to authenticated;
 
 revoke all on function public.platform_generate_code(jsonb, timestamptz) from public, anon;
 revoke all on function public.platform_overview() from public, anon;
