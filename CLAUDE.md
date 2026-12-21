@@ -202,6 +202,9 @@ src/
 * **Demonstração para clientes:** `/Lusoseg/demo/` abre com botões de 1 clique "Entrar como Direção" / "Entrar como Promotor" (dados de exemplo; "Mais opções" mostra outros utilizadores e começar do zero). Links diretos `?perfil=direcao` e `?perfil=promotor`. O login real tem o botão "Ver demonstração".
 * Demo: código do piloto `LSG-SEGU-RGAL-2026` (More Segurgal + promotor Luiz) em `data/local.ts`. `VITE_FORCE_DEMO=1` força demo; o Pages publica a versão real em `/Lusoseg/` e a demo em `/Lusoseg/demo/`.
 
+* **Leituras do Supabase com mais de 1000 linhas:** usar sempre `fetchAll` (`lib/fetchAll.ts`), com uma ordem que termine numa coluna única. O Supabase corta cada pedido nas 1000 linhas sem dar erro.
+* **Cargas iniciais de carteiras** (dados pessoais de clientes) nunca entram no repositório: ficam só nos ficheiros do projeto e correm no SQL Editor.
+
 ### Pendentes conhecidos (próximos passos)
 * Validar o fluxo de ativação/convites num projeto Supabase real.
 * Promotores sem acesso à app no Supabase (hoje `profiles` exige conta).
