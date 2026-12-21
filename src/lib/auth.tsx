@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { isDemo, supabase } from './supabase'
+import { APP_URL, isDemo, recoveryLink, supabase } from './supabase'
 import type { Profile } from './types'
 import { activateDemo, loadDb, setMode, type DemoMode } from '@/data/local'
 
@@ -10,6 +10,13 @@ interface AuthApi {
   loading: boolean
   signIn: (email: string, password: string) => Promise<void>
   signOut: () => Promise<void>
+  /** Envia o email com o link para definir uma palavra-passe nova. */
+  requestPasswordReset: (email: string) => Promise<void>
+  /** Muda a palavra-passe de quem tem sessão, depois de confirmar a atual. */
+  changePassword: (current: string, next: string) => Promise<void>
+  /** Entrou pelo link do email: tem de definir a palavra-passe nova antes de continuar. */
+  recovering: boolean
+  finishRecovery: (next: string) => Promise<void>
   /** Criar conta (Supabase). Devolve true se já ficou com sessão (sem confirmação de email). */
   signUp: (email: string, password: string) => Promise<boolean>
   /** Conta autenticada mas sem mediadora: falta ativar um código ou ter convite. */
@@ -44,6 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [needsSetup, setNeedsSetup] = useState(false)
   const [platformAdmin, setPlatformAdmin] = useState(false)
   const [viewingTenant, setViewingTenant] = useState(false)
+  const [recovering, setRecovering] = useState(!isDemo && recoveryLink === 'valid')
   const [version, setVersion] = useState(0)
 
   useEffect(() => {
@@ -53,7 +61,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(data.session)
       if (!data.session) setLoading(false)
     })
-    const { data: sub } = sb.auth.onAuthStateChange((_e, s) => setSession(s))
+    const { data: sub } = sb.auth.onAuthStateChange((event, s) => {
+      if (event === 'PASSWORD_RECOVERY') setRecovering(true)
+      setSession(s)
+    })
     return () => sub.subscription.unsubscribe()
   }, [])
 
@@ -98,7 +109,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true
     }
-  }, [session, version])
+    // Só quando muda a pessoa: renovar o token ou confirmar a palavra-passe não recarrega a app.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.user.id, version])
 
   // A mediadora aberta é a mesma em todos os separadores e aparelhos do administrador. Se mudou
   // noutro lado, recarrega ao voltar a este, para nunca gravar dados na mediadora errada.
@@ -156,10 +169,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const { error } = await supabase.auth.signInWithPassword({ email, password })
       if (error) throw error
     },
+    recovering,
+    async requestPasswordReset(email) {
+      if (!supabase) return
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), { redirectTo: APP_URL })
+      if (error) throw error
+    },
+    async changePassword(current, next) {
+      if (!supabase || !session?.user.email) return
+      const check = await supabase.auth.signInWithPassword({ email: session.user.email, password: current })
+      if (check.error) throw /invalid login credentials/i.test(check.error.message) ? new Error('A palavra-passe atual não está certa.') : check.error
+      const { error } = await supabase.auth.updateUser({ password: next, current_password: current })
+      if (error) throw error
+    },
+    async finishRecovery(next) {
+      if (!supabase) return
+      const { error } = await supabase.auth.updateUser({ password: next })
+      if (error) throw error
+      setRecovering(false)
+    },
     async signOut() {
       // Ao sair fecha a mediadora: o próximo login do administrador começa no painel.
       if (supabase && viewingTenant) await supabase.rpc('platform_open_tenant', { p_tenant: null })
       if (supabase) await supabase.auth.signOut()
+      setRecovering(false)
       sessionStorage.removeItem(SESSION_KEY)
       setProfile(null)
     },

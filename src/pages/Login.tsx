@@ -1,8 +1,8 @@
 import { errMsg } from '@/lib/errors'
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react'
-import { ChevronRight, Eye, EyeOff, KeyRound, LogIn, PlayCircle, RotateCcw, UserPlus } from 'lucide-react'
+import { ChevronRight, Eye, EyeOff, KeyRound, LogIn, Mail, PlayCircle, RotateCcw, UserPlus } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
-import { isDemo } from '@/lib/supabase'
+import { isDemo, recoveryLink } from '@/lib/supabase'
 import { useToast } from '@/components/Toast'
 import { Wordmark } from '@/components/Layout'
 import { LincoAvatar } from '@/components/Linco'
@@ -32,7 +32,7 @@ const codeOk = (c: string) => /^LSG-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(c
  * - Fui convidado: promotor cria conta com o email do convite e entra direto na mediadora.
  */
 export function Login() {
-  const { signIn, signUp, activate, signOut, demoSignIn, demoActivate, session, needsSetup } = useAuth()
+  const { requestPasswordReset, signIn, signUp, activate, signOut, demoSignIn, demoActivate, session, needsSetup } = useAuth()
   const toast = useToast()
   const [tab, setTab] = useState<Tab>('entrar')
   const [email, setEmail] = useState('')
@@ -42,6 +42,8 @@ export function Login() {
   const [show, setShow] = useState(false)
   const [busy, setBusy] = useState(false)
   const [info, setInfo] = useState('')
+  const [forgot, setForgot] = useState(!isDemo && recoveryLink === 'invalid')
+  const [linkExpired, setLinkExpired] = useState(forgot)
 
   // Demo
   const [mode, setModeState] = useState<DemoMode>(getMode())
@@ -105,6 +107,14 @@ export function Login() {
     }
     if (loggedWithoutTenant) {
       void run(doActivate)
+      return
+    }
+    if (tab === 'entrar' && forgot) {
+      void run(async () => {
+        await requestPasswordReset(email)
+        setLinkExpired(false)
+        setInfo('Se existir uma conta com este email, vai receber um link para definir uma palavra-passe nova. Veja também o lixo eletrónico.')
+      })
       return
     }
     if (tab === 'entrar') {
@@ -288,6 +298,15 @@ export function Login() {
       </>
     )
     cta = more ? { label: 'Entrar', icon: <LogIn className="size-5" />, disabled: !selected } : null
+  } else if (forgot) {
+    body = (
+      <>
+        {linkExpired && <p className="rounded-2xl bg-[#FBEFE3] p-3 text-sm text-warn">Este link expirou ou já foi usado. Peça um novo.</p>}
+        <p className="text-center text-sm text-graphite">Indique o email da sua conta. Enviamos-lhe um link para definir uma palavra-passe nova.</p>
+        {emailField}
+      </>
+    )
+    cta = { label: busy ? 'A enviar…' : 'Enviar link', icon: <Mail className="size-5" />, disabled: busy }
   } else {
     body = (
       <>
@@ -298,7 +317,7 @@ export function Login() {
     cta = { label: busy ? 'A entrar…' : 'Entrar', icon: <LogIn className="size-5" />, disabled: busy }
   }
 
-  const subtitle = loggedWithoutTenant || tab === 'ativar' ? 'Ativar a sua mediadora' : tab === 'convite' ? 'Aceitar convite' : isDemo ? 'Experimente a app com dados de exemplo' : 'Entre na sua conta'
+  const subtitle = loggedWithoutTenant || tab === 'ativar' ? 'Ativar a sua mediadora' : tab === 'convite' ? 'Aceitar convite' : forgot ? 'Recuperar a palavra-passe' : isDemo ? 'Experimente a app com dados de exemplo' : 'Entre na sua conta'
 
   return (
     <div className="flex min-h-full flex-col bg-soft sm:items-center sm:justify-center sm:p-6">
@@ -316,6 +335,7 @@ export function Login() {
               onChange={(t) => {
                 setTab(t)
                 setInfo('')
+                setForgot(false)
               }}
               options={tabs}
             />
@@ -335,6 +355,20 @@ export function Login() {
         {loggedWithoutTenant && (
           <button type="button" className="mt-4 text-center text-sm font-semibold text-graphite" onClick={() => void signOut()}>
             Usar outra conta
+          </button>
+        )}
+
+        {!isDemo && !loggedWithoutTenant && tab === 'entrar' && (
+          <button
+            type="button"
+            className="mt-4 text-center text-sm font-semibold text-accent"
+            onClick={() => {
+              setForgot(!forgot)
+              setLinkExpired(false)
+              setInfo('')
+            }}
+          >
+            {forgot ? 'Voltar a entrar' : 'Esqueci-me da palavra-passe'}
           </button>
         )}
 

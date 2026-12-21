@@ -11,6 +11,7 @@ import { bucketReminders } from '@/lib/reminders'
 import { useData } from '@/data/store'
 import { SupportWhatsAppButton } from './WhatsAppButton'
 import { useToast } from './Toast'
+import { ChangePasswordButton } from './Password'
 import { errMsg } from '@/lib/errors'
 
 const NAV = [
@@ -137,6 +138,7 @@ export function Layout() {
               <button className="btn-primary px-3.5 py-2" onClick={() => navigate('/clientes?novo=1')}>
                 <Plus className="size-4" /> <span className="hidden sm:inline">Cliente</span>
               </button>
+              {!isDemo && <ChangePasswordButton />}
               <button className="circle-btn" onClick={() => void signOut()} title={`Sair (${profile?.full_name})`} aria-label="Terminar sessão">
                 <LogOut className="size-4" />
               </button>

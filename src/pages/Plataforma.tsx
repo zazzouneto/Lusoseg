@@ -10,6 +10,7 @@ import { Badge, Empty, Field, Kpi, PageHeader, Panel } from '@/components/ui'
 import { Modal } from '@/components/Modal'
 import { useToast } from '@/components/Toast'
 import { Logo, Wordmark } from '@/components/Layout'
+import { ChangePasswordButton } from '@/components/Password'
 
 const emptyPlan = (): Plan => ({ tenant_name: '', slug: '', max_promoters: 30, members: [] })
 
@@ -382,7 +383,8 @@ export function PlataformaStandalone() {
           <Logo size="size-9" />
           <Wordmark className="text-lg" />
           <span className="rounded-full bg-soft-2 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-accent">Impact Force</span>
-          <button type="button" className="circle-btn ml-auto" onClick={() => void signOut()} title={`Sair (${session?.user.email ?? ''})`} aria-label="Terminar sessão">
+          <ChangePasswordButton className="ml-auto" />
+          <button type="button" className="circle-btn" onClick={() => void signOut()} title={`Sair (${session?.user.email ?? ''})`} aria-label="Terminar sessão">
             <LogOut className="size-4" />
           </button>
         </header>
