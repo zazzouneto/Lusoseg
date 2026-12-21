@@ -438,3 +438,25 @@ end $$;
 set request.jwt.claim.sub = 'b0000000-0000-0000-0000-000000000001';
 do $$ begin assert (select count(*) from insurer_upload_lines) = 0; raise notice 'OK promotor não vê a faturação das listas'; end $$;
 reset role;
+
+-- ===================== Clientes reservados para um promotor convidado =====================
+reset request.jwt.claim.sub;
+insert into auth.users (id, email) values ('d0000000-0000-0000-0000-0000000000f1', 'Reserva@Exemplo.pt');
+insert into pending_members (tenant_id, email, full_name) select id, 'reserva@exemplo.pt', 'Reserva' from tenants where slug = 'segurgal';
+insert into clients (tenant_id, name, reserved_email, promoter_id)
+select t.id, x.name, 'reserva@exemplo.pt', x.promoter from tenants t
+ cross join (values ('Reservado livre', null::uuid), ('Reservado já atribuído', 'b0000000-0000-0000-0000-000000000001'::uuid)) as x(name, promoter)
+ where t.slug = 'segurgal';
+insert into clients (tenant_id, name, reserved_email) select id, 'Reservado noutra', 'reserva@exemplo.pt' from tenants where slug = 'outra';
+set role authenticated;
+set request.jwt.claim.sub = 'd0000000-0000-0000-0000-0000000000f1';
+select public.accept_invite();
+do $$ begin
+  assert (select array_agg(name) from clients) = array['Reservado livre'], 'recebe só os reservados livres da sua mediadora';
+end $$;
+reset role;
+do $$ begin
+  assert (select promoter_id from clients where name = 'Reservado já atribuído') = 'b0000000-0000-0000-0000-000000000001', 'não substitui promotor';
+  assert (select promoter_id is null and reserved_email is not null from clients where name = 'Reservado noutra'), 'outra mediadora intacta';
+  raise notice 'OK clientes reservados passam para o promotor convidado';
+end $$;

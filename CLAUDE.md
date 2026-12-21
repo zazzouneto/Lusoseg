@@ -204,6 +204,7 @@ src/
 * Demo: código do piloto `LSG-SEGU-RGAL-2026` (More Segurgal + promotor Luiz) em `data/local.ts`. `VITE_FORCE_DEMO=1` força demo; o Pages publica a versão real em `https://lusoseg.impactforce.pt/` e a demo em `/demo/` (domínio em `PAGES_DOMAIN`, no workflow).
 
 * **Leituras do Supabase com mais de 1000 linhas:** usar sempre `fetchAll` (`lib/fetchAll.ts`), com uma ordem que termine numa coluna única. O Supabase corta cada pedido nas 1000 linhas sem dar erro.
+* **Clientes reservados:** `clients.reserved_email` guarda o email de um promotor convidado que ainda não tem conta; ao aceitar o convite, o trigger `profiles_reserved_clients` atribui-lhe esses clientes (nunca substitui um promotor já atribuído). Patch: `supabase/patches/2026-12-21_clientes_reservados.sql`.
 * **Cargas iniciais de carteiras** (dados pessoais de clientes) nunca entram no repositório: ficam só nos ficheiros do projeto e correm no SQL Editor.
 
 ### Pendentes conhecidos (próximos passos)
