@@ -118,7 +118,8 @@ begin
       -- Apólice: reativa a que já exista com o mesmo número nesta seguradora; senão cria.
       v_line := coalesce(nullif(btrim(r->>'line'), ''), 'Não indicado');
       update public.policies
-         set client_id = v_client, active = true, line = v_line,
+         set client_id = v_client, active = true,
+             line = coalesce(nullif(btrim(r->>'line'), ''), line),
              insured_object = coalesce(v_obj, insured_object),
              renewal_month = coalesce(v_renewal, renewal_month),
              annual_premium = greatest(coalesce((r->>'premium')::numeric, 0), 0)

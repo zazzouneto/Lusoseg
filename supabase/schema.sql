@@ -844,7 +844,8 @@ begin
       -- Apólice: reativa a que já exista com o mesmo número nesta seguradora; senão cria.
       v_line := coalesce(nullif(btrim(r->>'line'), ''), 'Não indicado');
       update public.policies
-         set client_id = v_client, active = true, line = v_line,
+         set client_id = v_client, active = true,
+             line = coalesce(nullif(btrim(r->>'line'), ''), line),
              insured_object = coalesce(v_obj, insured_object),
              renewal_month = coalesce(v_renewal, renewal_month),
              annual_premium = greatest(coalesce((r->>'premium')::numeric, 0), 0)
@@ -881,6 +882,19 @@ begin
 
   return v_id;
 end $$;
+-- Faturação de cada lista validada por ramo (Visão geral). O ramo vem da apólice da
+-- carteira quando a linha está ligada a uma; senão, o que veio na lista.
+-- security_invoker: o RLS de insurer_upload_rows (só Direção) aplica-se a quem consulta.
+create or replace view public.insurer_upload_lines with (security_invoker = true) as
+select r.upload_id,
+       coalesce(p.line, nullif(btrim(r.line), ''), 'Não indicado') as line,
+       sum(r.premium)::numeric(14,2) as total
+  from public.insurer_upload_rows r
+  left join public.policies p on p.id = r.policy_id
+ group by r.upload_id, 2;
+revoke all on public.insurer_upload_lines from anon;
+grant select on public.insurer_upload_lines to authenticated;
+
 revoke all on function public.validate_insurer_upload(jsonb, jsonb, jsonb, uuid[]) from public, anon;
 grant execute on function public.validate_insurer_upload(jsonb, jsonb, jsonb, uuid[]) to authenticated;
 

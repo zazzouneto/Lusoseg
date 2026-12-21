@@ -14,6 +14,7 @@ import { WhatsAppAction } from '@/components/WhatsAppButton'
 import { claimsToCheck, sinceText } from './Sinistros'
 import { Link } from 'react-router-dom'
 import { BellRing } from 'lucide-react'
+import { FaturacaoMensal } from './FaturacaoMensal'
 
 // Séries de ramos derivadas da identidade (navy → accent → neutros).
 const SERIES = ['#232B54', '#3B5199', '#6F84C4', '#A9B7E0', '#525C6E', '#94A3B8', '#D97706']
@@ -147,6 +148,8 @@ export function Dashboard() {
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2">
+        {isAdmin && <FaturacaoMensal />}
+
         {isAdmin && (
           <Panel title="Promotores" hint="volume de carteira">
             {byPromoter.length === 0 && <Empty>Ainda sem promotores. <Link to="/equipa?novo=1" className="font-semibold text-accent">Adicionar membro</Link></Empty>}

@@ -188,3 +188,10 @@ export interface InsurerUploadRow {
   /** Mês de renovação lido da lista (1..12). */
   renewal_month?: number | null
 }
+
+/** Total de uma lista validada num ramo (Visão geral). */
+export interface UploadLineTotal {
+  upload_id: string
+  line: string
+  total: number
+}
