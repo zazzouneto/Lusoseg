@@ -77,6 +77,15 @@ Cobre: códigos de ativação (uso único, invisíveis, só a Impact Force gera)
 * `https://zazzouneto.github.io/Lusoseg/` — versão real (Supabase, se os secrets existirem; senão modo demo);
 * `https://zazzouneto.github.io/Lusoseg/demo/` — demonstração sempre local (`VITE_FORCE_DEMO=1`).
 
+### Mudar o endereço
+
+O código não tem o endereço escrito: segue o dono e o nome do repositório (`https://<dono>.github.io/<repo>/`) ou o domínio próprio. A `<repo>` conta maiúsculas e minúsculas.
+
+* **Organização no GitHub:** transferir o repositório para a organização, confirmar os secrets `VITE_SUPABASE_*` e Settings → Pages (branch `gh-pages`), e correr o workflow "Deploy GitHub Pages".
+* **Domínio próprio:** criar a variável de Actions `PAGES_DOMAIN` (ex.: `app.exemplo.pt`), o registo DNS `CNAME` para `<dono>.github.io` e correr o workflow. A app fica em `/` e a demonstração em `/demo/`.
+
+Nos dois casos, no Supabase → **Authentication → URL Configuration**: acrescentar `<novo endereço>/**` a Redirect URLs **antes** da mudança e trocar o Site URL **depois** de o novo endereço abrir. Quem já usa a app tem de entrar de novo e reinstalar o atalho; os dados da demonstração ficam no endereço antigo.
+
 
 Vercel ou Netlify a partir do GitHub: build `npm run build`, pasta `dist`, variáveis `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_SUPPORT_WHATSAPP`. Configurar rewrite de SPA (todas as rotas → `/index.html`).
 
