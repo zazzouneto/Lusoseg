@@ -59,7 +59,7 @@ interface DataApi extends DataState {
   updateProfile: (id: string, patch: Pick<Partial<Profile>, 'commission_rate' | 'app_access' | 'phone'>) => Promise<void>
   /**
    * Direção: novo membro. Supabase: fica como convite pendente até a pessoa criar conta com esse email.
-   * app_access = false: promotor só para comissões, sem conta (por agora só na demonstração).
+   * app_access = false: comissionista sem conta; entra logo na equipa, sem convite.
    */
   addMember: (m: { full_name: string; email: string; phone: string | null; role: 'admin' | 'promoter'; commission_rate?: number; app_access?: boolean }) => Promise<void>
   updateClient: (id: string, patch: Partial<Client>) => Promise<void>
@@ -356,7 +356,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
           }))
           return
         }
-        if (m.app_access === false) throw new Error('Promotores sem acesso à app ainda só existem na demonstração.')
+        if (m.app_access === false) {
+          ensureOk(await sb.from('profiles').insert({
+            tenant_id: profile?.tenant_id ?? state.tenant?.id, role: 'promoter', full_name: m.full_name, phone: m.phone,
+            app_access: false, ...(m.commission_rate == null ? {} : { commission_rate: m.commission_rate }),
+          }))
+          await load()
+          return
+        }
         ensureOk(await sb.from('pending_members').insert({ email: m.email, full_name: m.full_name, phone: m.phone, role: m.role }))
         await load()
       },

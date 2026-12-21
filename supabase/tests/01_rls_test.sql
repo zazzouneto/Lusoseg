@@ -478,3 +478,58 @@ end $$;
 set request.jwt.claim.sub = 'b0000000-0000-0000-0000-000000000001';
 do $$ begin assert (select count(*) from insurer_upload_lines) = 0; raise notice 'OK promotor não vê a faturação das listas'; end $$;
 reset role;
+
+-- ===================== Comissionistas sem acesso à app =====================
+reset request.jwt.claim.sub;
+insert into auth.users (id, email) values ('d0000000-0000-0000-0000-0000000000c1', 'conta@livre.pt');
+do $$ begin
+  insert into profiles (id, tenant_id, full_name) select gen_random_uuid(), id, 'Sem conta' from tenants where slug = 'segurgal';
+  raise exception 'FAIL perfil com acesso sem conta';
+exception when foreign_key_violation then raise notice 'OK quem tem acesso à app precisa de conta'; end $$;
+set role authenticated;
+set request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000001';
+insert into profiles (tenant_id, role, full_name, commission_rate, app_access) select id, 'promoter', 'Comissionista', 0.4, false from tenants;
+update clients set promoter_id = (select id from profiles where full_name = 'Comissionista') where name = 'Cliente P2';
+insert into clients (id, name, promoter_id) values ('10000000-0000-0000-0000-0000000000c1', 'Partilhado', 'b0000000-0000-0000-0000-000000000001');
+insert into policies (client_id, policy_number, line, renewal_month, promoter_id) select '10000000-0000-0000-0000-0000000000c1', 'COM-1', 'Auto', 1, id from profiles where full_name = 'Comissionista';
+update profiles set commission_rate = 0.45 where full_name = 'Comissionista';
+do $$ begin
+  assert (select commission_rate = 0.45 and account_id is null from profiles where full_name = 'Comissionista'), 'percentagem editável';
+  assert (select promoter_id is not null from policies where policy_number = 'COM-1'), 'Direção indica o comissionista da apólice';
+  raise notice 'OK Direção cria comissionista sem conta';
+end $$;
+do $$ begin
+  insert into profiles (id, tenant_id, full_name, app_access) select 'd0000000-0000-0000-0000-0000000000c1', id, 'Conta alheia', false from tenants;
+  raise exception 'FAIL comissionista ligado a uma conta';
+exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'OK comissionista não usa uma conta existente'; end $$;
+do $$ begin
+  update profiles set id = 'd0000000-0000-0000-0000-0000000000c1' where full_name = 'Comissionista';
+  raise exception 'FAIL comissionista passou a ter conta';
+exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'OK acesso à app não se altera'; end $$;
+do $$ begin
+  insert into profiles (tenant_id, role, full_name, app_access) select id, 'admin', 'Direção sem conta', false from tenants;
+  raise exception 'FAIL Direção sem conta';
+exception when check_violation then raise notice 'OK só promotores podem não ter acesso'; end $$;
+-- o promotor do cliente vê a apólice mas não muda quem recebe a comissão, nem cria comissionistas
+set request.jwt.claim.sub = 'b0000000-0000-0000-0000-000000000001';
+update policies set promoter_id = 'b0000000-0000-0000-0000-000000000001' where policy_number = 'COM-1';
+insert into policies (client_id, policy_number, line, renewal_month, promoter_id) values ('10000000-0000-0000-0000-0000000000c1', 'COM-2', 'Auto', 1, 'b0000000-0000-0000-0000-000000000002');
+do $$ begin
+  assert (select promoter_id <> auth.uid() from policies where policy_number = 'COM-1'), 'promotor não desvia a comissão';
+  assert (select promoter_id is null from policies where policy_number = 'COM-2'), 'promotor não indica comissionista';
+  raise notice 'OK comissão da apólice só muda pela Direção';
+end $$;
+do $$ begin
+  insert into profiles (tenant_id, full_name, app_access) select id, 'Criado por promotor', false from tenants;
+  raise exception 'FAIL promotor criou comissionista';
+exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'OK promotor não cria comissionistas';
+  when insufficient_privilege then raise notice 'OK promotor não cria comissionistas'; end $$;
+-- receber a comissão de uma apólice não dá acesso a ela
+reset role; reset request.jwt.claim.sub;
+update policies set promoter_id = 'b0000000-0000-0000-0000-000000000002' where policy_number = 'COM-1';
+set role authenticated;
+set request.jwt.claim.sub = 'b0000000-0000-0000-0000-000000000002';
+do $$ begin assert (select count(*) from policies where policy_number = 'COM-1') = 0; raise notice 'OK comissão da apólice não dá acesso'; end $$;
+reset role; reset request.jwt.claim.sub;
+delete from auth.users where id = 'b0000000-0000-0000-0000-000000000002';
+do $$ begin assert not exists (select 1 from profiles where id = 'b0000000-0000-0000-0000-000000000002'); raise notice 'OK apagar a conta apaga o perfil'; end $$;

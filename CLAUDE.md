@@ -168,8 +168,13 @@ src/
 * **Seguradoras:** + Lusitania, Victoria, MGEN.
 * **Sinistros:** nº do processo opcional (pode ser acrescentado depois); só a Direção abre/edita (RLS); o promotor só acompanha. Ficha do sinistro tem "Informar promotor" (WhatsApp).
 * **Relatórios de Comissão** (antes "Batimento", rota `/relatorios-comissao`): coluna opcional **Comissão** por linha; ao validar, ecrã para a Direção indicar o promotor de cada apólice nova (`promoter_id` nas linhas); as apólices em falta ficam gravadas (`status = 'em_falta'`) e o mês seguinte mostra as que faltaram e também não vieram ("Seguimento das apólices em falta").
-* **Comissões dos promotores** (Visão geral, `pages/Comissoes.tsx`, `lib/comissoes.ts`): gerada = comissão das apólices dos clientes do promotor; bruta = gerada × `profiles.commission_rate` (50% por omissão, 40% para quem for definido na Equipa; só a Direção altera); líquida = bruta − 2%. Tabela do mês + evolução. Promotores **sem acesso à app** (`app_access: false`) existem só na demo por agora.
+* **Comissões dos promotores** (Visão geral, `pages/Comissoes.tsx`, `lib/comissoes.ts`): gerada = comissão das apólices dos clientes do promotor; bruta = gerada × `profiles.commission_rate` (50% por omissão, 40% para quem for definido na Equipa; só a Direção altera); líquida = bruta − 2%. Tabela do mês + evolução. **Comissionistas sem acesso à app:** ver abaixo.
 * **Faturação periódica:** modo "Ano vs. ano" (mês/trimestre/semestre). **Volume da carteira por período** de renovação, por promotor.
+
+### Comissionistas sem acesso à app (patch `supabase/patches/2026-12-21_comissionistas.sql`)
+* `profiles.app_access = false`: tem carteira, % e comissões, mas não tem conta. O `id` já não é FK de `auth.users`; a coluna gerada `account_id` mantém essa obrigação para quem tem acesso. O `app_access` e o `id` não mudam depois de criados. Conta para o limite de promotores. Cria-se em Equipa → "Sem acesso à app".
+* `policies.promoter_id`: quem recebe a comissão da apólice quando não é o promotor do cliente (clientes partilhados com a Direção). Só a Direção o altera (trigger) e **não dá acesso** à apólice. Usar sempre `policyOwners` / `portfolios` (`lib/comissoes.ts`) para saber de quem é uma apólice, nunca só `clients.promoter_id`.
+* Visão geral → "Promotores e comissionistas": carteira, bruta e líquida de cada um, por mês ou nos últimos 12 meses, e evolução.
 
 ### Sinistros
 * `claims` (nº do processo opcional, único por mediadora quando existe, cliente, apólice, seguradora, estado `aberto`/`em_curso`/`encerrado`) + `claim_notes`.
@@ -209,7 +214,8 @@ src/
 
 ### Pendentes conhecidos (próximos passos)
 * Validar o fluxo de ativação/convites num projeto Supabase real.
-* Promotores sem acesso à app no Supabase (hoje `profiles` exige conta).
+* Relatórios de Comissão: ao indicar o promotor de uma apólice nova de um cliente já existente, o cliente inteiro passa para ele; nos clientes partilhados devia gravar só `policies.promoter_id`.
+* Dar acesso à app a um comissionista já criado (passar a carteira para a conta nova).
 * Branding white-label (cores/logótipo) a partir da BD.
 * Edição/remoção de clientes e apólices; ligação lead → cliente ao confirmar.
 * Integrar os protótipos HTML de `prototypes/` quando forem adicionados (comparar UI).

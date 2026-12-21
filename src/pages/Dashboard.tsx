@@ -16,6 +16,7 @@ import { claimLabel, claimsToCheck, sinceText } from './Sinistros'
 import { Link } from 'react-router-dom'
 import { BellRing } from 'lucide-react'
 import { FaturacaoMensal } from './FaturacaoMensal'
+import { portfolios } from '@/lib/comissoes'
 import { ComissoesPromotores, VolumeCarteira } from './Comissoes'
 
 // Séries de ramos derivadas da identidade (navy → accent → neutros).
@@ -62,15 +63,10 @@ export function Dashboard() {
   }, [policies, insurerName])
 
   const byPromoter = useMemo(() => {
-    const owner = new Map(clients.map((c) => [c.id, c.promoter_id]))
-    const totals = new Map<string, number>()
-    for (const p of policies.filter((x) => x.active)) {
-      const id = owner.get(p.client_id) ?? ''
-      totals.set(id, (totals.get(id) ?? 0) + p.annual_premium)
-    }
+    const book = portfolios(policies, clients)
     const rows = profiles
       .filter((p) => p.role === 'promoter' && p.active)
-      .map((p) => ({ id: p.id, name: p.full_name, volume: totals.get(p.id) ?? 0, leads: leads.filter((l) => l.promoter_id === p.id && !['confirmado', 'perdido'].includes(l.stage)).length }))
+      .map((p) => ({ id: p.id, name: p.full_name, volume: book.get(p.id)?.premium ?? 0, leads: leads.filter((l) => l.promoter_id === p.id && !['confirmado', 'perdido'].includes(l.stage)).length }))
       .sort((a, b) => b.volume - a.volume)
     const max = Math.max(1, ...rows.map((x) => x.volume))
     return rows.map((x) => ({ ...x, pct: Math.round((x.volume / max) * 100) }))

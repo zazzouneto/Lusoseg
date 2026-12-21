@@ -49,9 +49,10 @@ create table if not exists public.tenants (
   created_at     timestamptz not null default now()
 );
 
--- Perfil de cada utilizador autenticado (1:1 com auth.users).
+-- Equipa da mediadora. Com acesso à app (app_access), o id é o da conta em auth.users;
+-- sem acesso, é um comissionista: tem carteira e comissões, mas não tem conta.
 create table if not exists public.profiles (
-  id          uuid primary key references auth.users (id) on delete cascade,
+  id          uuid primary key default gen_random_uuid(),
   tenant_id   uuid not null references public.tenants (id) on delete restrict,
   role        public.user_role not null default 'promoter',
   full_name   text not null,
@@ -62,6 +63,14 @@ create table if not exists public.profiles (
 -- Parte do promotor na comissão das suas apólices (0.5 = 50%; há promotores a 40%).
 alter table public.profiles add column if not exists commission_rate numeric(5,4) not null default 0.5
   check (commission_rate between 0 and 1);
+alter table public.profiles add column if not exists app_access boolean not null default true
+  constraint profiles_no_access_is_promoter check (app_access or role = 'promoter');
+-- Quem tem acesso à app continua obrigado a ter conta (e o perfil sai com ela).
+alter table public.profiles alter column id set default gen_random_uuid();
+alter table public.profiles add column if not exists account_id uuid
+  generated always as (case when app_access then id end) stored
+  constraint profiles_account_fkey references auth.users (id) on delete cascade;
+alter table public.profiles drop constraint if exists profiles_id_fkey;
 create index if not exists profiles_tenant_idx on public.profiles (tenant_id);
 
 -- Seguradoras (por tenant, para permitir listas diferentes por mediadora).
@@ -109,6 +118,9 @@ create table if not exists public.policies (
   updated_at      timestamptz not null default now(),
   unique (tenant_id, insurer_id, policy_number)
 );
+-- Quem recebe a comissão desta apólice, quando não é o promotor do cliente (clientes partilhados).
+-- Não dá acesso à apólice: o acesso continua a ser o do cliente.
+alter table public.policies add column if not exists promoter_id uuid references public.profiles (id) on delete set null;
 create index if not exists policies_client_idx on public.policies (client_id);
 create index if not exists policies_tenant_idx on public.policies (tenant_id);
 
@@ -272,6 +284,10 @@ begin
   if tg_table_name in ('clients', 'leads') and not public.is_admin() then
     new.promoter_id := auth.uid();
   end if;
+  -- Só a Direção decide quem recebe a comissão de uma apólice.
+  if tg_table_name = 'policies' and not public.is_admin() then
+    if tg_op = 'INSERT' then new.promoter_id := null; else new.promoter_id := old.promoter_id; end if;
+  end if;
   if tg_table_name = 'insurer_uploads' then
     if tg_op = 'INSERT' then new.validated_by := public.current_profile_id(); end if;
   end if;
@@ -402,6 +418,14 @@ begin
        or new.commission_rate is distinct from old.commission_rate then
       raise exception 'Sem permissão para alterar papel, mediadora, estado ou comissão.';
     end if;
+  end if;
+
+  -- Perfis sem acesso à app nunca se ligam a uma conta, nem um perfil com conta a perde.
+  if tg_op = 'UPDATE' and (new.id is distinct from old.id or new.app_access is distinct from old.app_access) then
+    raise exception 'O acesso à app de um membro não pode ser alterado.';
+  end if;
+  if tg_op = 'INSERT' and not new.app_access and exists (select 1 from auth.users where id = new.id) then
+    raise exception 'Um membro sem acesso à app não pode usar uma conta existente.';
   end if;
 
   -- Admin nunca pode mover perfis para outra mediadora.
