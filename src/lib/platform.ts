@@ -145,6 +145,13 @@ export async function generateCode(plan: Plan, expiresAt: string | null): Promis
   return data as string
 }
 
+/** Ativa um código sem ficar na equipa: a Direção e os promotores entram depois por convite. */
+export async function activateCode(code: string) {
+  if (!supabase) throw new Error('Na demonstração use "Ativar código" no ecrã de entrada.')
+  const { error } = await supabase.rpc('platform_activate_code', { p_code: code })
+  if (error) throw error
+}
+
 export async function revokeCode(code: string) {
   if (!supabase) {
     saveDemoCodes(demoCodes().filter((c) => c.code !== code || c.redeemed_at))

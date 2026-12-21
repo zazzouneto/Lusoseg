@@ -1,11 +1,11 @@
 import { errMsg } from '@/lib/errors'
 import { useCallback, useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Building2, Check, LogIn, Copy, KeyRound, LogOut, Mail, Plus, Trash2, Users, X } from 'lucide-react'
+import { Building2, Check, CheckCircle2, LogIn, Copy, KeyRound, LogOut, Mail, Plus, Trash2, Users, X } from 'lucide-react'
 import { useAuth } from '@/lib/auth'
 import { APP_URL, isDemo } from '@/lib/supabase'
 import { formatDate } from '@/lib/format'
-import { generateCode, getOverview, revokeCode, setMaxPromoters, slugify, type CodeRow, type Overview, type Plan, type PlanMember, type TenantRow } from '@/lib/platform'
+import { activateCode, generateCode, getOverview, revokeCode, setMaxPromoters, slugify, type CodeRow, type Overview, type Plan, type PlanMember, type TenantRow } from '@/lib/platform'
 import { Badge, Empty, Field, Kpi, PageHeader, Panel } from '@/components/ui'
 import { Modal } from '@/components/Modal'
 import { useToast } from '@/components/Toast'
@@ -46,6 +46,7 @@ export function Plataforma() {
   const [busy, setBusy] = useState(false)
   const [created, setCreated] = useState<{ code: string; plan: Plan } | null>(null)
   const [revoking, setRevoking] = useState<CodeRow | null>(null)
+  const [activating, setActivating] = useState<CodeRow | null>(null)
   const [limitOf, setLimitOf] = useState<TenantRow | null>(null)
   const [newLimit, setNewLimit] = useState(30)
 
@@ -73,6 +74,20 @@ export function Plataforma() {
       await load()
     } catch (e) {
       toast(errMsg(e, 'Erro ao gerar o código.'), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function activateSelected(c: CodeRow) {
+    setBusy(true)
+    try {
+      await activateCode(c.code)
+      toast('Mediadora ativada. Já a pode abrir.')
+      setActivating(null)
+      await load()
+    } catch (e) {
+      toast(errMsg(e, 'Erro ao ativar.'), 'error')
     } finally {
       setBusy(false)
     }
@@ -193,6 +208,9 @@ export function Plataforma() {
                     </div>
                     {!c.redeemed_at && (
                       <div className="flex gap-1">
+                        {canOpen && codeStatus(c).label === 'Por usar' && (
+                          <button type="button" className="circle-btn text-ok" title="Ativar eu próprio" aria-label="Ativar código" onClick={() => setActivating(c)}><CheckCircle2 className="size-4" /></button>
+                        )}
                         <button type="button" className="circle-btn" title="Copiar mensagem" aria-label="Copiar mensagem" onClick={() => void copy(shareText(c), 'Mensagem com o código copiada.')}><Copy className="size-4" /></button>
                         <button type="button" className="circle-btn text-danger" title="Revogar" aria-label="Revogar código" onClick={() => setRevoking(c)}><Trash2 className="size-4" /></button>
                       </div>
@@ -252,6 +270,37 @@ export function Plataforma() {
             <a className="btn bg-emerald-50 text-ok hover:bg-emerald-100" href={`https://wa.me/?text=${encodeURIComponent(shareText(created))}`} target="_blank" rel="noreferrer">WhatsApp</a>
             <a className="btn-ghost" href={`mailto:?subject=${encodeURIComponent('Ativação da Lusoseg')}&body=${encodeURIComponent(shareText(created))}`}><Mail className="size-4" /> Email</a>
           </div>
+        </Modal>
+      )}
+
+      {activating && (
+        <Modal
+          open
+          title={`Ativar ${activating.plan.tenant_name}`}
+          onClose={() => setActivating(null)}
+          footer={
+            <>
+              <button type="button" className="btn-ghost" onClick={() => setActivating(null)}>Cancelar</button>
+              <button type="button" className="btn-primary" disabled={busy} onClick={() => void activateSelected(activating)}>
+                <CheckCircle2 className="size-4" /> {busy ? 'A ativar…' : 'Ativar'}
+              </button>
+            </>
+          }
+        >
+          <p className="text-sm">A mediadora fica criada e pode abri-la no painel para carregar e conferir a carteira. A sua conta não entra na equipa, e o código deixa de poder ser usado.</p>
+          {activating.plan.members.length > 0 ? (
+            <>
+              <p className="mt-3 text-sm">Ficam convidados e entram com o email indicado:</p>
+              <ul className="mt-2 space-y-1 rounded-2xl bg-soft-2 p-3 text-sm">
+                {activating.plan.members.map((m) => (
+                  <li key={m.email}><strong>{m.full_name}</strong> · {m.role === 'admin' ? 'Direção' : 'Promotor'} · {m.email}</li>
+                ))}
+              </ul>
+            </>
+          ) : null}
+          {!activating.plan.members.some((m) => m.role === 'admin') && (
+            <p className="mt-3 rounded-2xl bg-[#FBEFE3] p-3 text-sm text-warn">Este código não tem ninguém da Direção. Depois de ativar, abra a mediadora e convide a Direção em Equipa.</p>
+          )}
         </Modal>
       )}
 
