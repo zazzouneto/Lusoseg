@@ -35,7 +35,7 @@ Em modo demo os dados vivem só no aparelho. Com o Supabase ligado, Direção e 
 1. Criar projeto em [supabase.com](https://supabase.com) (região UE, ex.: Frankfurt) e guardar a palavra-passe da BD.
 2. **SQL Editor** → colar e executar [`supabase/schema.sql`](./supabase/schema.sql) (tabelas, triggers, RLS, Realtime, códigos de ativação e convites).
 3. **Authentication → Sign In / Providers → Email**: ativo. Para testar sem caixa de correio, desligar "Confirm email" (voltar a ligar em produção).
-4. **Authentication → URL Configuration**: Site URL `https://zazzouneto.github.io/Lusoseg/` e, em Redirect URLs, `https://zazzouneto.github.io/Lusoseg/**` (e `http://localhost:5173/**` para desenvolvimento).
+4. **Authentication → URL Configuration**: Site URL `https://lusoseg.impactforce.pt/` e, em Redirect URLs, `https://lusoseg.impactforce.pt/**` (e `http://localhost:5173/**` para desenvolvimento).
 5. **Gerar o código de ativação** de cada mediadora (SQL Editor, só a Impact Force tem acesso):
    ```sql
    select public.generate_activation_code('{
@@ -74,18 +74,19 @@ Cobre: códigos de ativação (uso único, invisíveis, só a Impact Force gera)
 ## Deploy
 
 **GitHub Pages:** cada push para `main` publica via `.github/workflows/deploy-pages.yml`:
-* `https://zazzouneto.github.io/Lusoseg/` — versão real (Supabase, se os secrets existirem; senão modo demo);
-* `https://zazzouneto.github.io/Lusoseg/demo/` — demonstração sempre local (`VITE_FORCE_DEMO=1`).
+* `https://lusoseg.impactforce.pt/` — versão real (Supabase, se os secrets existirem; senão modo demo);
+* `https://lusoseg.impactforce.pt/demo/` — demonstração sempre local (`VITE_FORCE_DEMO=1`).
 
-### Mudar o endereço
+### Endereço
 
-O código não tem o endereço escrito: segue o dono e o nome do repositório (`https://<dono>.github.io/<repo>/`) ou o domínio próprio. A `<repo>` conta maiúsculas e minúsculas.
+O domínio está em `PAGES_DOMAIN`, no workflow; a publicação gera o ficheiro `CNAME` e usa a raiz `/`. Vazio, a app volta a `https://<dono>.github.io/<repo>/`. Para mudar de domínio, por esta ordem:
 
-* **Organização no GitHub:** transferir o repositório para a organização, confirmar os secrets `VITE_SUPABASE_*` e Settings → Pages (branch `gh-pages`), e correr o workflow "Deploy GitHub Pages".
-* **Domínio próprio:** criar a variável de Actions `PAGES_DOMAIN` (ex.: `app.exemplo.pt`), o registo DNS `CNAME` para `<dono>.github.io` e correr o workflow. A app fica em `/` e a demonstração em `/demo/`.
+1. DNS: registo `CNAME` do subdomínio para `<dono>.github.io`.
+2. Supabase → **Authentication → URL Configuration**: acrescentar `https://<domínio>/**` a Redirect URLs.
+3. Mudar `PAGES_DOMAIN` e fazer push para `main`; em Settings → Pages, ativar **Enforce HTTPS** quando o certificado estiver pronto.
+4. Supabase: trocar o Site URL.
 
-Nos dois casos, no Supabase → **Authentication → URL Configuration**: acrescentar `<novo endereço>/**` a Redirect URLs **antes** da mudança e trocar o Site URL **depois** de o novo endereço abrir. Quem já usa a app tem de entrar de novo e reinstalar o atalho; os dados da demonstração ficam no endereço antigo.
-
+Quem já usa a app tem de entrar de novo e reinstalar o atalho; os dados da demonstração ficam no endereço antigo.
 
 Vercel ou Netlify a partir do GitHub: build `npm run build`, pasta `dist`, variáveis `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_SUPPORT_WHATSAPP`. Configurar rewrite de SPA (todas as rotas → `/index.html`).
 

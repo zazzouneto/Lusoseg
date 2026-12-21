@@ -1,11 +1,9 @@
 name: Deploy GitHub Pages
 
 # Cada push para main gera duas builds e publica-as no branch gh-pages:
-#  - /<repo>/       versão real (Supabase, se os secrets VITE_SUPABASE_* existirem; senão modo demo)
-#  - /<repo>/demo/  demonstração sempre com dados locais no aparelho
-# O endereço segue o dono e o nome do repositório. Para um domínio próprio, criar a variável
-# PAGES_DOMAIN (Settings → Secrets and variables → Actions → Variables), ex.: app.exemplo.pt:
-# a app passa para a raiz (/ e /demo/) e o ficheiro CNAME é publicado.
+#  - https://<PAGES_DOMAIN>/       versão real (Supabase, se os secrets VITE_SUPABASE_* existirem; senão modo demo)
+#  - https://<PAGES_DOMAIN>/demo/  demonstração sempre com dados locais no aparelho
+# Com PAGES_DOMAIN vazio não há domínio próprio e o endereço é https://<dono>.github.io/<repo>/.
 on:
   push:
     branches: [main]
@@ -22,8 +20,7 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     env:
-      PAGES_DOMAIN: ${{ vars.PAGES_DOMAIN }}
-      BASE_PATH: ${{ vars.PAGES_DOMAIN && '/' || format('/{0}/', github.event.repository.name) }}
+      PAGES_DOMAIN: lusoseg.impactforce.pt
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -31,6 +28,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Caminho base
+        run: |
+          if [ -n "$PAGES_DOMAIN" ]; then echo "BASE_PATH=/" >> "$GITHUB_ENV"
+          else echo "BASE_PATH=/${GITHUB_REPOSITORY#*/}/" >> "$GITHUB_ENV"; fi
       # Secrets em Settings → Secrets and variables → Actions. Sem eles a app arranca em modo demo.
       - name: Build (versão real)
         run: npm run build
