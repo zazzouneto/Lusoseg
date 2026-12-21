@@ -35,7 +35,7 @@ Em modo demo os dados vivem só no aparelho. Com o Supabase ligado, Direção e 
 1. Criar projeto em [supabase.com](https://supabase.com) (região UE, ex.: Frankfurt) e guardar a palavra-passe da BD.
 2. **SQL Editor** → colar e executar [`supabase/schema.sql`](./supabase/schema.sql) (tabelas, triggers, RLS, Realtime, códigos de ativação e convites).
 3. **Authentication → Sign In / Providers → Email**: ativo. Para testar sem caixa de correio, desligar "Confirm email" (voltar a ligar em produção).
-4. **Authentication → URL Configuration**: Site URL `https://zazzouneto.github.io/Lusoseg/` e, em Redirect URLs, `https://zazzouneto.github.io/Lusoseg/**` (e `http://localhost:5173/**` para desenvolvimento).
+4. **Authentication → URL Configuration**: Site URL `https://lusoseg.impactforce.pt/` e, em Redirect URLs, `https://lusoseg.impactforce.pt/**` (e `http://localhost:5173/**` para desenvolvimento).
 5. **Gerar o código de ativação** de cada mediadora (SQL Editor, só a Impact Force tem acesso):
    ```sql
    select public.generate_activation_code('{
@@ -74,9 +74,19 @@ Cobre: códigos de ativação (uso único, invisíveis, só a Impact Force gera)
 ## Deploy
 
 **GitHub Pages:** cada push para `main` publica via `.github/workflows/deploy-pages.yml`:
-* `https://zazzouneto.github.io/Lusoseg/` — versão real (Supabase, se os secrets existirem; senão modo demo);
-* `https://zazzouneto.github.io/Lusoseg/demo/` — demonstração sempre local (`VITE_FORCE_DEMO=1`).
+* `https://lusoseg.impactforce.pt/` — versão real (Supabase, se os secrets existirem; senão modo demo);
+* `https://lusoseg.impactforce.pt/demo/` — demonstração sempre local (`VITE_FORCE_DEMO=1`).
 
+### Endereço
+
+O domínio está em `PAGES_DOMAIN`, no workflow; a publicação gera o ficheiro `CNAME` e usa a raiz `/`. Vazio, a app volta a `https://<dono>.github.io/<repo>/`. Para mudar de domínio, por esta ordem:
+
+1. DNS: registo `CNAME` do subdomínio para `<dono>.github.io`.
+2. Supabase → **Authentication → URL Configuration**: acrescentar `https://<domínio>/**` a Redirect URLs.
+3. Mudar `PAGES_DOMAIN` e fazer push para `main`; em Settings → Pages, ativar **Enforce HTTPS** quando o certificado estiver pronto.
+4. Supabase: trocar o Site URL.
+
+Quem já usa a app tem de entrar de novo e reinstalar o atalho; os dados da demonstração ficam no endereço antigo.
 
 Vercel ou Netlify a partir do GitHub: build `npm run build`, pasta `dist`, variáveis `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, `VITE_SUPPORT_WHATSAPP`. Configurar rewrite de SPA (todas as rotas → `/index.html`).
 

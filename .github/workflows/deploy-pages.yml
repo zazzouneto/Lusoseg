@@ -1,8 +1,9 @@
 name: Deploy GitHub Pages
 
 # Cada push para main gera duas builds e publica-as no branch gh-pages:
-#  - /<repo>/       versão real (Supabase, se os secrets VITE_SUPABASE_* existirem; senão modo demo)
-#  - /<repo>/demo/  demonstração sempre com dados locais no aparelho
+#  - https://<PAGES_DOMAIN>/       versão real (Supabase, se os secrets VITE_SUPABASE_* existirem; senão modo demo)
+#  - https://<PAGES_DOMAIN>/demo/  demonstração sempre com dados locais no aparelho
+# Com PAGES_DOMAIN vazio não há domínio próprio e o endereço é https://<dono>.github.io/<repo>/.
 on:
   push:
     branches: [main]
@@ -18,6 +19,8 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    env:
+      PAGES_DOMAIN: lusoseg.impactforce.pt
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -25,22 +28,27 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - name: Caminho base
+        run: |
+          if [ -n "$PAGES_DOMAIN" ]; then echo "BASE_PATH=/" >> "$GITHUB_ENV"
+          else echo "BASE_PATH=/${GITHUB_REPOSITORY#*/}/" >> "$GITHUB_ENV"; fi
       # Secrets em Settings → Secrets and variables → Actions. Sem eles a app arranca em modo demo.
       - name: Build (versão real)
         run: npm run build
         env:
-          VITE_BASE: /${{ github.event.repository.name }}/
+          VITE_BASE: ${{ env.BASE_PATH }}
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
       - name: Build (demonstração em /demo/)
         run: npx vite build --outDir dist/demo --emptyOutDir
         env:
-          VITE_BASE: /${{ github.event.repository.name }}/demo/
+          VITE_BASE: ${{ env.BASE_PATH }}demo/
           VITE_FORCE_DEMO: '1'
       - name: Publicar dist/ no branch gh-pages
         run: |
           cd dist
           touch .nojekyll
+          if [ -n "$PAGES_DOMAIN" ]; then echo "$PAGES_DOMAIN" > CNAME; fi
           git init -q -b gh-pages
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

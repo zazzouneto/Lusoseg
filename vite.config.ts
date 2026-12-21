@@ -5,7 +5,7 @@ import { VitePWA } from 'vite-plugin-pwa'
 import { fileURLToPath, URL } from 'node:url'
 import { copyFileSync } from 'node:fs'
 
-// Caminho base: '/' (Vercel/Netlify) ou '/Lusoseg/' no GitHub Pages (definido no workflow).
+// Caminho base: '/' num domínio próprio ou '/<repo>/' em github.io (VITE_BASE, definido no workflow).
 const base = process.env.VITE_BASE ?? '/'
 let outDir = 'dist'
 
