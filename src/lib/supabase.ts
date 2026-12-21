@@ -9,6 +9,14 @@ const key = (import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined)?.trim
 /** VITE_FORCE_DEMO=1 gera a cópia de demonstração mesmo com o Supabase configurado. */
 const forceDemo = import.meta.env.VITE_FORCE_DEMO === '1'
 
+/**
+ * Link do email "Esqueci-me da palavra-passe". Lido antes de criar o cliente, que limpa o
+ * endereço ao arrancar. 'invalid' = link expirado ou já usado.
+ */
+const hash = new URLSearchParams(location.hash.slice(1))
+export const recoveryLink: 'valid' | 'invalid' | null =
+  hash.get('type') === 'recovery' && hash.has('access_token') ? 'valid' : hash.has('error_code') || hash.has('error') ? 'invalid' : null
+
 /** null = modo demo (sem backend configurado). */
 export const supabase: SupabaseClient | null = url && key && !forceDemo ? createClient(url, key) : null
 export const isDemo = supabase === null

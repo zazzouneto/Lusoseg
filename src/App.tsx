@@ -3,6 +3,7 @@ import { useAuth } from '@/lib/auth'
 import { DataProvider } from '@/data/store'
 import { Layout } from '@/components/Layout'
 import { Login } from '@/pages/Login'
+import { NewPassword } from '@/components/Password'
 import { Dashboard } from '@/pages/Dashboard'
 import { Clientes } from '@/pages/Clientes'
 import { Leads } from '@/pages/Leads'
@@ -14,11 +15,13 @@ import { Sinistros } from '@/pages/Sinistros'
 import { Plataforma, PlataformaStandalone } from '@/pages/Plataforma'
 
 export function App() {
-  const { profile, loading, session, isPlatformAdmin, viewingTenant } = useAuth()
+  const { profile, loading, session, isPlatformAdmin, viewingTenant, recovering } = useAuth()
 
   if (loading) {
     return <div className="flex h-full items-center justify-center font-brand text-2xl font-bold text-navy">Lusoseg</div>
   }
+  // Link do email de recuperação: define a palavra-passe nova antes de entrar.
+  if (recovering && session) return <NewPassword />
   // Dono da plataforma sem mediadora própria: só o painel Impact Force.
   if (!profile && session && isPlatformAdmin) return <PlataformaStandalone />
   if (!profile) return <Login />

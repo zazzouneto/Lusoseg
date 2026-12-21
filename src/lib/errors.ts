@@ -6,12 +6,17 @@ const KNOWN: [RegExp, string][] = [
   [/user already registered/i, 'Já existe uma conta com este email. Use "Entrar".'],
   [/invalid login credentials/i, 'Email ou palavra-passe inválidos.'],
   [/email not confirmed/i, 'Confirme o email (link que recebeu) antes de entrar.'],
+  [/different from the old password/i, 'A palavra-passe nova tem de ser diferente da atual.'],
+  [/password is known to be weak|weak.?password/i, 'Esta palavra-passe é fácil de adivinhar. Escolha outra.'],
+  [/email address.*(not authorized|cannot be used)/i, 'Ainda não é possível enviar emails para este endereço. Fale com o suporte.'],
+  [/error sending.*email/i, 'Não foi possível enviar o email. Fale com o suporte.'],
+  [/auth session missing/i, 'A sessão terminou. Peça um novo link.'],
   [/password should be at least/i, 'A palavra-passe deve ter pelo menos 8 caracteres.'],
   [/permission denied/i, 'Sem permissão para esta operação. Confirme que executou o schema.sql mais recente no Supabase.'],
   [/could not find the function/i, 'Função em falta na base de dados. Execute o schema.sql mais recente no SQL Editor do Supabase.'],
   [/duplicate key value.*tenants_slug/i, 'Já existe uma mediadora com este identificador.'],
   [/failed to fetch|networkerror/i, 'Sem ligação ao servidor. Verifique a internet.'],
-  [/rate limit/i, 'Demasiadas tentativas. Aguarde um minuto e tente de novo.'],
+  [/rate limit|for security purposes/i, 'Demasiadas tentativas. Aguarde um minuto e tente de novo.'],
 ]
 
 export function errMsg(e: unknown, fallback = 'Ocorreu um erro.'): string {
