@@ -5,6 +5,7 @@ import { addDays, todayISO } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
 import { getMode, loadDb, saveDb, type LocalDb } from './local'
 import { validNif } from '@/lib/batimento'
+import { fetchAll } from '@/lib/fetchAll'
 
 /**
  * Camada de dados única para a app.
@@ -121,19 +122,20 @@ export function DataProvider({ children }: { children: ReactNode }) {
       })
       return
     }
+    const sb = supabase
     const [tenant, pending, profiles, insurers, clients, policies, leads, timesheets, claims, claimNotes, columnMaps, uploads] = await Promise.all([
       supabase.from('tenants').select('id,name,slug,max_promoters').single(),
       supabase.from('pending_members').select('id,email,full_name,phone,role,created_at').order('created_at'),
       supabase.from('profiles').select('*').order('full_name'),
       supabase.from('insurers').select('id,name').order('name'),
-      supabase.from('clients').select('*').order('name'),
-      supabase.from('policies').select('*'),
-      supabase.from('leads').select('*').order('created_at', { ascending: false }),
-      supabase.from('timesheet_confirmations').select('*'),
-      supabase.from('claims').select('*').order('opened_at', { ascending: false }),
-      supabase.from('claim_notes').select('*').order('created_at'),
+      fetchAll((a, b) => sb.from('clients').select('*').order('name').order('id').range(a, b)),
+      fetchAll((a, b) => sb.from('policies').select('*').order('id').range(a, b)),
+      fetchAll((a, b) => sb.from('leads').select('*').order('created_at', { ascending: false }).order('id').range(a, b)),
+      fetchAll((a, b) => sb.from('timesheet_confirmations').select('*').order('id').range(a, b)),
+      fetchAll((a, b) => sb.from('claims').select('*').order('opened_at', { ascending: false }).order('id').range(a, b)),
+      fetchAll((a, b) => sb.from('claim_notes').select('*').order('created_at').order('id').range(a, b)),
       supabase.from('insurer_column_maps').select('insurer_id,mapping,updated_at'),
-      supabase.from('insurer_uploads').select('*').order('period', { ascending: false }),
+      fetchAll((a, b) => sb.from('insurer_uploads').select('*').order('period', { ascending: false }).order('id').range(a, b)),
     ])
     const err = [tenant, pending, profiles, insurers, clients, policies, leads, timesheets, claims, claimNotes, columnMaps, uploads].find((r) => r.error)?.error
     if (err) throw err
@@ -162,11 +164,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!supabase || !profile) return
     const sb = supabase
+    // Uma carga grande gera milhares de eventos seguidos: basta recarregar uma vez no fim.
+    let timer: ReturnType<typeof setTimeout> | undefined
     const channel = sb
       .channel('lusoseg-sync')
-      .on('postgres_changes', { event: '*', schema: 'public' }, () => void load())
+      .on('postgres_changes', { event: '*', schema: 'public' }, () => {
+        clearTimeout(timer)
+        timer = setTimeout(() => void load(), 400)
+      })
       .subscribe()
     return () => {
+      clearTimeout(timer)
       void sb.removeChannel(channel)
     }
   }, [profile, load])
@@ -395,7 +403,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
           }
           return [...totals.values()]
         }
-        const r = await sb.from('insurer_upload_lines').select('upload_id,line,total')
+        const r = await fetchAll((a, b) => sb.from('insurer_upload_lines').select('upload_id,line,total').order('upload_id').order('line').range(a, b))
         ensureOk(r)
         return (r.data ?? []).map((x) => ({ ...x, total: Number(x.total) }))
       },
@@ -406,14 +414,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
             rows.filter((r) => r.commission).map((r) => ({ upload_id, policy_id: r.policy_id, commission: r.commission! })),
           )
         }
-        const r = await sb.from('insurer_upload_rows').select('upload_id,policy_id,commission').not('commission', 'is', null)
+        const r = await fetchAll((a, b) => sb.from('insurer_upload_rows').select('upload_id,policy_id,commission').not('commission', 'is', null).order('id').range(a, b))
         ensureOk(r)
         return (r.data ?? []).map((x) => ({ ...x, commission: Number(x.commission) }))
       },
 
       async getUploadRows(uploadId) {
         if (!sb) return demoDb.uploadRows[uploadId] ?? []
-        const r = await sb.from('insurer_upload_rows').select('*').eq('upload_id', uploadId)
+        const r = await fetchAll((a, b) => sb.from('insurer_upload_rows').select('*').eq('upload_id', uploadId).order('id').range(a, b))
         ensureOk(r)
         return (r.data ?? []).map((x) => ({ ...x, premium: Number(x.premium), commission: x.commission == null ? null : Number(x.commission) })) as InsurerUploadRow[]
       },
