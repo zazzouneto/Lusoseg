@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { isDemo, supabase } from '@/lib/supabase'
-import { CLAIM_CHECK_DAYS, type PendingMember, type Tenant, type Claim, type ClaimNote, type Client, type Insurer, type Lead, type Policy, type Profile, type TimesheetConfirmation, type TimesheetStatus, type ColumnMap, type InsurerColumnMap, type InsurerUpload, type InsurerUploadRow } from '@/lib/types'
+import { CLAIM_CHECK_DAYS, type PendingMember, type Tenant, type Claim, type ClaimNote, type Client, type Insurer, type Lead, type Policy, type Profile, type TimesheetConfirmation, type TimesheetStatus, type ColumnMap, type InsurerColumnMap, type InsurerUpload, type InsurerUploadRow, type UploadLineTotal } from '@/lib/types'
 import { addDays, todayISO } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
 import { getMode, loadDb, saveDb, type LocalDb } from './local'
@@ -63,6 +63,8 @@ interface DataApi extends DataState {
   saveColumnMap: (insurerId: string, mapping: ColumnMap) => Promise<void>
   /** Linhas de uma carga validada (usadas como base do ano seguinte). */
   getUploadRows: (uploadId: string) => Promise<InsurerUploadRow[]>
+  /** Direção: faturação de cada lista validada por ramo (vista insurer_upload_lines). */
+  getUploadLines: () => Promise<UploadLineTotal[]>
   /** Direção: grava a carga, atualiza prémios e confirma leads — numa transação. */
   validateUpload: (input: ValidateUploadInput) => Promise<void>
   reload: () => Promise<void>
@@ -351,6 +353,26 @@ export function DataProvider({ children }: { children: ReactNode }) {
         await load()
       },
 
+      async getUploadLines() {
+        if (!sb) {
+          const lineOf = new Map(demoDb.policies.map((p) => [p.id, p.line]))
+          const totals = new Map<string, UploadLineTotal>()
+          for (const [upload_id, rows] of Object.entries(demoDb.uploadRows)) {
+            for (const r of rows) {
+              const line = (r.policy_id && lineOf.get(r.policy_id)) || r.line?.trim() || 'Não indicado'
+              const k = `${upload_id}|${line}`
+              const t = totals.get(k) ?? { upload_id, line, total: 0 }
+              t.total = Math.round((t.total + r.premium) * 100) / 100
+              totals.set(k, t)
+            }
+          }
+          return [...totals.values()]
+        }
+        const r = await sb.from('insurer_upload_lines').select('upload_id,line,total')
+        ensureOk(r)
+        return (r.data ?? []).map((x) => ({ ...x, total: Number(x.total) }))
+      },
+
       async getUploadRows(uploadId) {
         if (!sb) return demoDb.uploadRows[uploadId] ?? []
         const r = await sb.from('insurer_upload_rows').select('policy_number,nif,holder_name,line,premium,policy_id,status').eq('upload_id', uploadId)
@@ -451,7 +473,7 @@ function applyUploadLocally(db: LocalDb, input: ValidateUploadInput, userId: str
       policyId = same.id
       policies = policies.map((p) =>
         p.id === same.id
-          ? { ...p, client_id: cid, active: true, line, insured_object: row.insured_object || p.insured_object, renewal_month: row.renewal_month ?? p.renewal_month, annual_premium: premium }
+          ? { ...p, client_id: cid, active: true, line: row.line?.trim() || p.line, insured_object: row.insured_object || p.insured_object, renewal_month: row.renewal_month ?? p.renewal_month, annual_premium: premium }
           : p,
       )
     } else {

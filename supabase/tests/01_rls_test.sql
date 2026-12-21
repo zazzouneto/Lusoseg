@@ -267,6 +267,7 @@ select public.validate_insurer_upload(
   jsonb_build_array(jsonb_build_object('policy_number', 'NV-99', 'premium', 10, 'status', 'nova', 'holder_name', 'Não criar')), '[]'::jsonb, '{}'::uuid[]);
 do $$ begin
   assert (select count(*) from policies where policy_number = 'NV-1') = 1 and (select annual_premium from policies where policy_number = 'NV-1') = 310, 'sem duplicar';
+  assert (select line from policies where policy_number = 'NV-1') = 'Automóvel', 'ramo mantido sem coluna de ramo';
   assert (select count(*) from clients where nif = '509999990') = 1, 'cliente não duplicado';
   assert not exists (select 1 from clients where name = 'Não criar') and not exists (select 1 from policies where policy_number = 'NV-99'), 'create_new=false';
   raise notice 'OK batimento repetido não duplica';
@@ -363,3 +364,15 @@ do $$ begin
 exception when raise_exception then if sqlerrm like 'FAIL%' then raise; end if; raise notice 'OK código revogado'; end $$;
 reset role;
 do $$ begin assert (select max_promoters from tenants where slug = 'segurgal') = 40; raise notice 'OK limite atualizado pelo dono'; end $$;
+
+-- ===================== Faturação mensal por ramo (vista) =====================
+set role authenticated;
+set request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000001';
+do $$ begin
+  assert (select count(*) from insurer_upload_lines) > 0, 'Direção vê os totais por ramo';
+  assert (select total from insurer_upload_lines l join insurer_uploads u on u.id = l.upload_id where u.period = '2027-03' and l.line = 'Automóvel') = 310, 'ramo vem da apólice';
+  raise notice 'OK vista de faturação por ramo';
+end $$;
+set request.jwt.claim.sub = 'b0000000-0000-0000-0000-000000000001';
+do $$ begin assert (select count(*) from insurer_upload_lines) = 0; raise notice 'OK promotor não vê a faturação das listas'; end $$;
+reset role;

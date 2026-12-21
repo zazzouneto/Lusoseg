@@ -83,8 +83,32 @@ export const demoUploadRows: Record<string, InsurerUploadRow[]> = {
   'up-fid-ly': lyRows([['AT-77120', 'p1', 2840], ['AU-55999', 'p7', 372], ['AT-31313', 'p12', 1650]]),
   'up-zur-ly': lyRows([['AU-55810', 'p3', 412], ['FR-20201', 'p10', 14600]]),
 }
-const sum = (id: string) => demoUploadRows[id].reduce((s, r) => s + r.premium, 0)
+// Histórico dos últimos meses (Visão geral → faturação mensal): listas da Fidelidade, Zurich e
+// Tranquilidade com a carteira de exemplo e pequenas variações de mês para mês.
+const monthsAgo = (n: number) => {
+  const [y, m] = period.split('-').map(Number)
+  const d = new Date(y, m - 1 - n, 1)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}
+const HISTORY_INSURERS = [{ id: 'i1', key: 'fid', file: 'fidelidade', ext: 'csv' }, { id: 'i2', key: 'zur', file: 'zurich', ext: 'xlsx' }, { id: 'i3', key: 'tra', file: 'tranquilidade', ext: 'csv' }]
+const historyMonths = [5, 4, 3, 2, 1]
+for (const ins of HISTORY_INSURERS) {
+  for (const n of historyMonths) {
+    const factor = 1 - n * 0.012 + ((n * 7 + ins.key.length) % 5) * 0.004
+    demoUploadRows[`up-${ins.key}-${n}`] = demoPolicies
+      .filter((p) => p.insurer_id === ins.id)
+      .map((p) => ({ policy_number: p.policy_number, policy_id: p.id, premium: Math.round(p.annual_premium * factor * 100) / 100, nif: null, holder_name: null, line: null, status: 'coincide' as const }))
+  }
+}
+const sum = (id: string) => Math.round(demoUploadRows[id].reduce((s, r) => s + r.premium, 0) * 100) / 100
 export const demoUploads: InsurerUpload[] = [
   { id: 'up-fid-ly', insurer_id: 'i1', period: lastYear, file_name: `fidelidade_${lastYear}.csv`, row_count: 3, total_premium: sum('up-fid-ly'), previous_total: null, summary: { coincide: 3 }, validated_at: `${lastYear}-15T10:00:00Z`, validated_by: 'u-admin' },
   { id: 'up-zur-ly', insurer_id: 'i2', period: lastYear, file_name: `zurich_${lastYear}.xlsx`, row_count: 2, total_premium: sum('up-zur-ly'), previous_total: null, summary: { coincide: 2 }, validated_at: `${lastYear}-16T10:00:00Z`, validated_by: 'u-admin' },
+  ...HISTORY_INSURERS.flatMap((ins) =>
+    historyMonths.map((n): InsurerUpload => {
+      const id = `up-${ins.key}-${n}`
+      const p = monthsAgo(n)
+      return { id, insurer_id: ins.id, period: p, file_name: `${ins.file}_${p}.${ins.ext}`, row_count: demoUploadRows[id].length, total_premium: sum(id), previous_total: null, summary: { coincide: demoUploadRows[id].length }, validated_at: `${p}-15T10:00:00Z`, validated_by: 'u-admin' }
+    }),
+  ),
 ]
