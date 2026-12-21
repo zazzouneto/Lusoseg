@@ -8,7 +8,8 @@ import type { BatField, Client, ColumnMap, Lead, Policy } from './types'
 export const BAT_FIELDS: { id: BatField; label: string; required: boolean; hint: string }[] = [
   { id: 'policy_number', label: 'Nº de apólice', required: true, hint: 'Chave principal do cruzamento' },
   { id: 'premium', label: 'Prémio (€)', required: true, hint: 'Prémio anual da apólice' },
-  { id: 'nif', label: 'NIF / NIPC', required: false, hint: 'Usado se o nº de apólice não coincidir' },
+  { id: 'commission', label: 'Comissão (€)', required: false, hint: 'Base das comissões dos promotores' },
+  { id: 'nif', label: 'NIF / NIPC', required: false, hint: 'Associa a apólice ao cliente com o mesmo NIF' },
   { id: 'holder_name', label: 'Tomador / Segurado', required: false, hint: 'Para identificar apólices novas' },
   { id: 'line', label: 'Ramo / Produto', required: false, hint: 'Ajuda no cruzamento por NIF' },
   { id: 'insured_object', label: 'Objeto / Matrícula', required: false, hint: 'Guardado na apólice' },
@@ -23,6 +24,7 @@ const SYNONYMS: Record<BatField, string[]> = {
   premium: ['premio', 'premio total', 'premio anual', 'premio comercial', 'premio bruto', 'valor', 'premio liquido', 'premium', 'total'],
   nif: ['nif', 'nipc', 'contribuinte', 'n contribuinte', 'nif tomador', 'nif nipc', 'vat'],
   holder_name: ['tomador', 'nome', 'segurado', 'cliente', 'nome tomador', 'tomador do seguro', 'nome do cliente'],
+  commission: ['comissao', 'comissoes', 'valor comissao', 'comissao mediador', 'comissao total', 'comissao bruta', 'commission', 'remuneracao'],
   line: ['ramo', 'produto', 'modalidade', 'linha', 'ramo produto', 'tipo'],
   insured_object: ['matricula', 'objeto', 'objecto', 'objeto seguro', 'objeto matricula', 'local de risco', 'risco seguro', 'viatura'],
   renewal: ['vencimento', 'data vencimento', 'renovacao', 'data renovacao', 'mes vencimento', 'mes renovacao', 'data de vencimento', 'aniversario', 'data aniversario'],
@@ -135,8 +137,10 @@ export function guessMapping(headers: string[]): ColumnMap {
   const map: ColumnMap = {}
   const used = new Set<string>()
   // Primeiro correspondências exatas, depois por "contém".
+  // A comissão vem primeiro: "Valor Comissão" não pode ser lido como prémio.
+  const order = [...BAT_FIELDS].sort((a, b) => Number(b.id === 'commission') - Number(a.id === 'commission'))
   for (const pass of ['exact', 'contains'] as const) {
-    for (const f of BAT_FIELDS) {
+    for (const f of order) {
       if (map[f.id]) continue
       const h = headers.find((h) => {
         if (!h || used.has(h)) return false
@@ -155,6 +159,7 @@ export function guessMapping(headers: string[]): ColumnMap {
 export interface ListRow {
   policy_number: string
   premium: number
+  commission: number | null
   nif: string | null
   holder_name: string | null
   line: string | null
@@ -199,7 +204,7 @@ export function extractRows(sheet: Sheet, headerRow: number, map: ColumnMap): Li
   const headers = sheet[headerRow] ?? []
   const idx = (f: BatField) => (map[f] ? headers.indexOf(map[f]!) : -1)
   const ix = {
-    policy_number: idx('policy_number'), premium: idx('premium'), nif: idx('nif'), holder_name: idx('holder_name'), line: idx('line'),
+    policy_number: idx('policy_number'), premium: idx('premium'), commission: idx('commission'), nif: idx('nif'), holder_name: idx('holder_name'), line: idx('line'),
     insured_object: idx('insured_object'), renewal: idx('renewal'), phone: idx('phone'), email: idx('email'),
   }
   const val = (r: string[], i: number) => (i >= 0 ? (r[i] ?? '').trim() : '')
@@ -208,6 +213,7 @@ export function extractRows(sheet: Sheet, headerRow: number, map: ColumnMap): Li
     .map((r) => ({
       policy_number: val(r, ix.policy_number),
       premium: parseMoney(val(r, ix.premium)),
+      commission: ix.commission >= 0 ? parseMoney(val(r, ix.commission)) : null,
       nif: val(r, ix.nif) || null,
       holder_name: val(r, ix.holder_name) || null,
       line: val(r, ix.line) || null,
@@ -227,7 +233,7 @@ export interface MatchedRow {
   row: ListRow
   policy: Policy
   client: Client | undefined
-  /** 'numero' = nº de apólice igual; 'nif' = mesmo cliente/ramo mas nº diferente. */
+  /** 'numero' = nº de apólice igual; 'nif' = mesmo NIF e o nº da lista prolonga o da carteira (ex.: FR-20201/01). */
   via: 'numero' | 'nif'
   /** Prémio de referência: lista do mesmo mês do ano anterior ou, se não houver, a carteira. */
   previous: number
@@ -288,6 +294,7 @@ export function reconcile({ rows, insurerId, policies, clients, leads, lastYear,
     if (prev) {
       duplicates++
       prev.premium = Math.round((prev.premium + r.premium) * 100) / 100
+      if (r.commission !== null) prev.commission = Math.round(((prev.commission ?? 0) + r.commission) * 100) / 100
     } else merged.set(k, { ...r })
   }
 
@@ -304,13 +311,15 @@ export function reconcile({ rows, insurerId, policies, clients, leads, lastYear,
     } else pending.push(row)
   }
 
-  // 2) NIF (+ ramo quando há mais de uma apólice do cliente nesta seguradora)
+  // 2) NIF: o mesmo contribuinte pode ter várias apólices, por isso cada apólice só coincide com outra
+  //    apólice quando o nº da lista prolonga o da carteira (ex.: FR-20201 → FR-20201/01). Caso contrário
+  //    é uma apólice nova, associada ao cliente com esse NIF.
   const fresh: NewRow[] = []
   for (const row of pending) {
     const client = row.nif ? clientByNif.get(normNif(row.nif)) : undefined
-    const candidates = client ? book.filter((p) => p.client_id === client.id && !usedPolicies.has(p.id)) : []
-    const sameLine = row.line ? candidates.filter((p) => norm(p.line) === norm(row.line!) || norm(row.line!).includes(norm(p.line).split(' ')[0])) : []
-    const p = candidates.length === 1 ? candidates[0] : sameLine.length === 1 ? sameLine[0] : undefined
+    const k = normPolicy(row.policy_number)
+    const candidates = client ? book.filter((p) => p.client_id === client.id && !usedPolicies.has(p.id) && samePolicy(k, normPolicy(p.policy_number))) : []
+    const p = candidates.length === 1 ? candidates[0] : undefined
     if (p) {
       usedPolicies.add(p.id)
       matched.push(buildMatch(row, p, 'nif'))
@@ -366,6 +375,30 @@ export function reconcile({ rows, insurerId, policies, clients, leads, lastYear,
 
 const round2 = (n: number) => Math.round(n * 100) / 100
 
+/** Dois nºs normalizados são a mesma apólice quando um prolonga o outro (sufixo de versão/fração). */
+function samePolicy(a: string, b: string) {
+  if (a.length < 4 || b.length < 4) return false
+  return a.startsWith(b) || b.startsWith(a)
+}
+
+/**
+ * Seguimento das apólices em falta: as que faltaram na lista do mês anterior e que
+ * também não aparecem (nem como coincidentes nem como novas) na lista deste mês.
+ */
+export function stillMissing<T extends { policy_number: string }>(previousMissing: T[], currentNumbers: Iterable<string>) {
+  const now = new Set([...currentNumbers].map(normPolicy))
+  return {
+    back: previousMissing.filter((r) => now.has(normPolicy(r.policy_number))),
+    still: previousMissing.filter((r) => !now.has(normPolicy(r.policy_number))),
+  }
+}
+
+/** Comissão total da lista (null quando a lista não tem coluna de comissão). */
+export function listCommission(rows: ListRow[]) {
+  if (!rows.some((r) => r.commission !== null)) return null
+  return round2(rows.reduce((s, r) => s + (r.commission ?? 0), 0))
+}
+
 /**
  * Clientes a criar ao validar: linhas novas sem cliente na carteira, agrupadas pelo NIF
  * (ou pelo nome, sem NIF) — a mesma regra de validate_insurer_upload na base de dados.
@@ -379,6 +412,13 @@ export function countNewRecords(fresh: NewRow[]) {
 
 /** Nome do cliente novo: tomador da lista, nome da lead ou, em último caso, o nº da apólice. */
 export const newClientName = (f: NewRow) => f.row.holder_name?.trim() || f.lead?.name || `Tomador da apólice ${f.row.policy_number}`
+
+/** Mês anterior: "2027-02" → "2027-01". */
+export const previousPeriod = (period: string) => {
+  const [y, m] = period.split('-').map(Number)
+  const d = new Date(y, m - 2, 1)
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+}
 
 /** Mesmo mês do ano anterior: "2027-01" → "2026-01". */
 export const previousYearPeriod = (period: string) => `${Number(period.slice(0, 4)) - 1}${period.slice(4)}`

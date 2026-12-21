@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { isDemo, supabase } from '@/lib/supabase'
-import { CLAIM_CHECK_DAYS, type PendingMember, type Tenant, type Claim, type ClaimNote, type Client, type Insurer, type Lead, type Policy, type Profile, type TimesheetConfirmation, type TimesheetStatus, type ColumnMap, type InsurerColumnMap, type InsurerUpload, type InsurerUploadRow, type UploadLineTotal } from '@/lib/types'
+import { CLAIM_CHECK_DAYS, type PendingMember, type Tenant, type Claim, type ClaimNote, type Client, type Insurer, type Lead, type Policy, type Profile, type TimesheetConfirmation, type TimesheetStatus, type ColumnMap, type InsurerColumnMap, type InsurerUpload, type InsurerUploadRow, type UploadLineTotal, type CommissionLine, normalizeStage } from '@/lib/types'
 import { addDays, todayISO } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
 import { getMode, loadDb, saveDb, type LocalDb } from './local'
@@ -36,8 +36,11 @@ export interface ValidateUploadInput {
   total_premium: number
   previous_total: number | null
   summary: InsurerUpload['summary']
-  /** Linhas da lista. Nas 'nova': client_id = cliente já existente; lead_id = lead que a lista confirma. */
-  rows: (InsurerUploadRow & { client_id?: string | null; lead_id?: string | null })[]
+  /**
+   * Linhas da lista (e as 'em_falta' da carteira). Nas 'nova': client_id = cliente já existente;
+   * lead_id = lead que a lista confirma; promoter_id = promotor indicado pela Direção.
+   */
+  rows: (InsurerUploadRow & { client_id?: string | null; lead_id?: string | null; promoter_id?: string | null })[]
   premiums: { policy_id: string; annual_premium: number }[]
   leadIds: string[]
   /** Registar na carteira as apólices novas (e os clientes que ainda não existem). */
@@ -51,11 +54,17 @@ interface DataApi extends DataState {
   savePolicy: (policy: Omit<Policy, 'id' | 'active'>) => Promise<void>
   setTimesheetStatus: (clientId: string, period: string, status: TimesheetStatus) => Promise<void>
   setProfileActive: (id: string, active: boolean) => Promise<void>
-  /** Direção: novo membro. Supabase: fica como convite pendente até a pessoa criar conta com esse email. */
-  addMember: (m: { full_name: string; email: string; phone: string | null; role: 'admin' | 'promoter' }) => Promise<void>
+  /** Direção: % de comissão do promotor (e, na demo, se tem acesso à app). */
+  updateProfile: (id: string, patch: Pick<Partial<Profile>, 'commission_rate' | 'app_access' | 'phone'>) => Promise<void>
+  /**
+   * Direção: novo membro. Supabase: fica como convite pendente até a pessoa criar conta com esse email.
+   * app_access = false: promotor só para comissões, sem conta (por agora só na demonstração).
+   */
+  addMember: (m: { full_name: string; email: string; phone: string | null; role: 'admin' | 'promoter'; commission_rate?: number; app_access?: boolean }) => Promise<void>
   updateClient: (id: string, patch: Partial<Client>) => Promise<void>
   cancelInvite: (id: string) => Promise<void>
-  saveClaim: (claim: Partial<Claim> & { client_id: string; process_number: string }) => Promise<void>
+  /** Abrir é só da Direção (RLS); o promotor acompanha. Nº do processo opcional. */
+  saveClaim: (claim: Partial<Claim> & { client_id: string }) => Promise<string>
   /** Só a Direção (RLS). Reagenda o aviso para daqui a 3 dias. */
   addClaimNote: (claimId: string, body: string) => Promise<void>
   /** Direção: "sem novidades" — volta a avisar daqui a 3 dias. */
@@ -63,6 +72,8 @@ interface DataApi extends DataState {
   saveColumnMap: (insurerId: string, mapping: ColumnMap) => Promise<void>
   /** Linhas de uma carga validada (usadas como base do ano seguinte). */
   getUploadRows: (uploadId: string) => Promise<InsurerUploadRow[]>
+  /** Direção: comissão de cada linha das listas validadas (comissões dos promotores). */
+  getCommissionLines: () => Promise<CommissionLine[]>
   /** Direção: faturação de cada lista validada por ramo (vista insurer_upload_lines). */
   getUploadLines: () => Promise<UploadLineTotal[]>
   /** Direção: grava a carga, atualiza prémios e confirma leads — numa transação. */
@@ -130,11 +141,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
       loading: false,
       tenant: tenant.data,
       pendingMembers: pending.data ?? [],
-      profiles: profiles.data ?? [],
+      profiles: (profiles.data ?? []).map((p) => ({ ...p, commission_rate: p.commission_rate == null ? null : Number(p.commission_rate) })),
       insurers: insurers.data ?? [],
       clients: clients.data ?? [],
       policies: (policies.data ?? []).map((p) => ({ ...p, annual_premium: Number(p.annual_premium) })),
-      leads: (leads.data ?? []).map((l) => ({ ...l, estimated_premium: Number(l.estimated_premium) })),
+      leads: (leads.data ?? []).map((l) => ({ ...l, stage: normalizeStage(l.stage), estimated_premium: Number(l.estimated_premium) })),
       timesheets: timesheets.data ?? [],
       claims: claims.data ?? [],
       claimNotes: claimNotes.data ?? [],
@@ -169,7 +180,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
       ...state,
       reload: load,
 
-      async saveLead(lead) {
+      async saveLead(input) {
+        // Associação pelo NIF: a lead fica ligada ao cliente com o mesmo contribuinte.
+        const byNif = input.nif && !input.client_id ? state.clients.find((c) => c.nif === input.nif) : undefined
+        const lead = byNif ? { ...input, client_id: byNif.id } : input
         if (!sb) {
           setDemoDb((db) => {
             const exists = lead.id && db.leads.some((l) => l.id === lead.id)
@@ -204,6 +218,8 @@ export function DataProvider({ children }: { children: ReactNode }) {
       },
 
       async saveClient(client) {
+        const dup = client.nif ? state.clients.find((c) => c.nif === client.nif && c.id !== client.id) : undefined
+        if (dup) throw new Error(`O NIF ${client.nif} já é de ${dup.name}. Junte as apólices a esse cliente.`)
         if (!sb) {
           setDemoDb((db) => {
             const exists = client.id && db.clients.some((c) => c.id === client.id)
@@ -255,10 +271,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
         await load()
       },
 
-      async saveClaim(claim) {
+      async saveClaim(input) {
+        const isNew = !input.id || !state.claims.some((c) => c.id === input.id)
+        const claim = { ...input, id: input.id ?? uid(), ...('process_number' in input ? { process_number: input.process_number?.trim() || null } : {}) }
+        if (isNew && profile?.role !== 'admin') throw new Error('Só a Direção abre sinistros.')
         if (!sb) {
           setDemoDb((db) => {
-            const exists = claim.id && db.claims.some((c) => c.id === claim.id)
+            const exists = !isNew
             if (exists) {
               const claims = db.claims.map((c) => {
                 if (c.id !== claim.id) return c
@@ -271,15 +290,16 @@ export function DataProvider({ children }: { children: ReactNode }) {
             }
             const opened = claim.opened_at ?? todayISO()
             const row: Claim = {
-              id: uid(), policy_id: null, insurer_id: null, description: null, status: 'aberto', opened_at: opened,
+              process_number: null, policy_id: null, insurer_id: null, description: null, status: 'aberto', opened_at: opened,
               last_update_at: new Date().toISOString(), next_check_date: addDays(opened, CLAIM_CHECK_DAYS), closed_at: null, ...claim,
             }
             return { ...db, claims: [row, ...db.claims] }
           })
-          return
+          return claim.id
         }
-        ensureOk(await sb.from('claims').upsert(claim))
+        ensureOk(isNew ? await sb.from('claims').insert(claim) : await sb.from('claims').update(claim).eq('id', claim.id))
         await load()
+        return claim.id
       },
 
       async addClaimNote(claimId, body) {
@@ -318,10 +338,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
           }
           setDemoDb((db) => ({
             ...db,
-            profiles: [...db.profiles, { id: uid(), tenant_id: db.tenant.id, role: m.role, full_name: m.full_name, phone: m.phone, active: true }],
+            profiles: [
+              ...db.profiles,
+              {
+                id: uid(), tenant_id: db.tenant.id, role: m.role, full_name: m.full_name, phone: m.phone, active: true,
+                ...(m.role === 'promoter' ? { commission_rate: m.commission_rate ?? null, app_access: m.app_access ?? true } : {}),
+              },
+            ],
           }))
           return
         }
+        if (m.app_access === false) throw new Error('Promotores sem acesso à app ainda só existem na demonstração.')
         ensureOk(await sb.from('pending_members').insert({ email: m.email, full_name: m.full_name, phone: m.phone, role: m.role }))
         await load()
       },
@@ -358,7 +385,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
           const lineOf = new Map(demoDb.policies.map((p) => [p.id, p.line]))
           const totals = new Map<string, UploadLineTotal>()
           for (const [upload_id, rows] of Object.entries(demoDb.uploadRows)) {
-            for (const r of rows) {
+            for (const r of rows.filter((x) => x.status !== 'em_falta')) {
               const line = (r.policy_id && lineOf.get(r.policy_id)) || r.line?.trim() || 'Não indicado'
               const k = `${upload_id}|${line}`
               const t = totals.get(k) ?? { upload_id, line, total: 0 }
@@ -373,11 +400,22 @@ export function DataProvider({ children }: { children: ReactNode }) {
         return (r.data ?? []).map((x) => ({ ...x, total: Number(x.total) }))
       },
 
+      async getCommissionLines() {
+        if (!sb) {
+          return Object.entries(demoDb.uploadRows).flatMap(([upload_id, rows]) =>
+            rows.filter((r) => r.commission).map((r) => ({ upload_id, policy_id: r.policy_id, commission: r.commission! })),
+          )
+        }
+        const r = await sb.from('insurer_upload_rows').select('upload_id,policy_id,commission').not('commission', 'is', null)
+        ensureOk(r)
+        return (r.data ?? []).map((x) => ({ ...x, commission: Number(x.commission) }))
+      },
+
       async getUploadRows(uploadId) {
         if (!sb) return demoDb.uploadRows[uploadId] ?? []
-        const r = await sb.from('insurer_upload_rows').select('policy_number,nif,holder_name,line,premium,policy_id,status').eq('upload_id', uploadId)
+        const r = await sb.from('insurer_upload_rows').select('*').eq('upload_id', uploadId)
         ensureOk(r)
-        return (r.data ?? []).map((x) => ({ ...x, premium: Number(x.premium) })) as InsurerUploadRow[]
+        return (r.data ?? []).map((x) => ({ ...x, premium: Number(x.premium), commission: x.commission == null ? null : Number(x.commission) })) as InsurerUploadRow[]
       },
 
       async validateUpload(input) {
@@ -398,6 +436,16 @@ export function DataProvider({ children }: { children: ReactNode }) {
             p_leads: input.leadIds,
           }),
         )
+        await load()
+      },
+
+      async updateProfile(id, patch) {
+        if (!sb) {
+          setDemoDb((db) => ({ ...db, profiles: db.profiles.map((p) => (p.id === id ? { ...p, ...patch } : p)) }))
+          return
+        }
+        const { app_access: _ignored, ...dbPatch } = patch
+        ensureOk(await sb.from('profiles').update(dbPatch).eq('id', id))
         await load()
       },
 
@@ -437,7 +485,7 @@ function applyUploadLocally(db: LocalDb, input: ValidateUploadInput, userId: str
     clients = clients.map((c) => (c.id === cid ? { ...c, nif: c.nif ?? r.nif, phone: c.phone ?? r.phone, email: c.email ?? r.email } : c))
   }
 
-  const rows: InsurerUploadRow[] = input.rows.map(({ client_id, lead_id, ...row }) => {
+  const rows: InsurerUploadRow[] = input.rows.map(({ client_id, lead_id, promoter_id, ...row }) => {
     const nif = validNif(row.nif)
     const contact = { nif, phone: row.phone?.trim() || null, email: row.email?.includes('@') ? row.email.trim().toLowerCase() : null }
     if (row.status === 'coincide' && row.policy_id) {
@@ -457,12 +505,16 @@ function applyUploadLocally(db: LocalDb, input: ValidateUploadInput, userId: str
       (nif ? clients.find((c) => c.nif === nif) : clients.find((c) => created.has(c.id) && c.name.toLowerCase() === name.toLowerCase()))
     if (!client) {
       client = {
-        id: uid(), promoter_id: lead?.promoter_id ?? null, name, nif, phone: contact.phone ?? lead?.whatsapp ?? null, email: contact.email,
+        id: uid(), promoter_id: promoter_id ?? lead?.promoter_id ?? null, name, nif, phone: contact.phone ?? lead?.whatsapp ?? null, email: contact.email,
         requires_timesheet: false, notes: `Criado pelo batimento da lista ${input.period}.`,
       }
       clients = [...clients, client]
       created.add(client.id)
-    } else fill(client.id, contact)
+    } else {
+      fill(client.id, contact)
+      // Promotor indicado pela Direção no ecrã das apólices novas.
+      if (promoter_id && promoter_id !== client.promoter_id) clients = clients.map((c) => (c.id === client!.id ? { ...c, promoter_id } : c))
+    }
     const cid = client.id
 
     const line = row.line?.trim() || 'Não indicado'
@@ -496,7 +548,7 @@ function applyUploadLocally(db: LocalDb, input: ValidateUploadInput, userId: str
     ...db,
     uploads: [
       {
-        id, insurer_id: input.insurer_id, period: input.period, file_name: input.file_name, row_count: rows.length,
+        id, insurer_id: input.insurer_id, period: input.period, file_name: input.file_name, row_count: rows.filter((r) => r.status !== 'em_falta').length,
         total_premium: input.total_premium, previous_total: input.previous_total,
         summary: { ...input.summary, clientes_criados: created.size, apolices_criadas: newPolicies },
         validated_at: new Date().toISOString(), validated_by: userId,

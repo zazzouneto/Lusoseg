@@ -19,6 +19,9 @@ export function claimsToCheck(claims: Claim[], today = todayISO()) {
     .sort((a, b) => a.next_check_date!.localeCompare(b.next_check_date!))
 }
 
+/** Nº do processo, ou "Sem nº" enquanto a seguradora não o dá. */
+export const claimLabel = (c: Pick<Claim, 'process_number'>) => c.process_number || 'Sem nº de processo'
+
 export function sinceText(iso: string) {
   const days = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000)
   return days <= 0 ? 'hoje' : days === 1 ? 'há 1 dia' : `há ${days} dias`
@@ -75,9 +78,11 @@ export function Sinistros() {
                 { id: 'todos', label: 'Todos' },
               ]}
             />
-            <button className="btn-primary" onClick={() => setCreating(true)}>
-              <Plus className="size-4" /> Sinistro
-            </button>
+            {isAdmin && (
+              <button className="btn-primary" onClick={() => setCreating(true)}>
+                <Plus className="size-4" /> Sinistro
+              </button>
+            )}
           </>
         }
       />
@@ -101,14 +106,14 @@ export function Sinistros() {
                   <li key={c.id} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2 py-3 sm:grid-cols-[auto_minmax(0,1fr)_auto]">
                     <DateChip iso={c.next_check_date!} tone={late ? 'text-danger' : 'text-warn'} />
                     <button className="min-w-0 text-left" onClick={() => setOpenId(c.id)}>
-                      <p className="truncate font-semibold">{c.process_number}</p>
+                      <p className="truncate font-semibold">{claimLabel(c)}</p>
                       <p className="truncate text-sm">{cl?.name ?? '—'}</p>
                       <p className="truncate text-xs text-graphite">
                         {insurerName(c.insurer_id)} · última atualização {sinceText(c.last_update_at)}
                       </p>
                     </button>
                     <div className="col-span-2 flex items-center justify-end gap-2 sm:col-span-1">
-                      <WhatsAppAction round phone={cl?.phone ?? null} text={`Olá, sobre o sinistro ${c.process_number}: `} />
+                      <WhatsAppAction round phone={cl?.phone ?? null} text={`Olá, sobre o sinistro${c.process_number ? ` ${c.process_number}` : ''}: `} />
                       <button className="btn border border-amber-200 bg-amber-50 px-3 py-1.5 text-warn hover:bg-amber-100" onClick={() => void snooze(c)} title={`Voltar a lembrar daqui a ${CLAIM_CHECK_DAYS} dias`}>
                         <Clock className="size-4" /> Sem novidades
                       </button>
@@ -122,7 +127,14 @@ export function Sinistros() {
         </Panel>
       )}
 
-      <Panel title="Processos" hint={isAdmin ? 'toque para ver e escrever notas' : 'toque para ver as observações da Direção'}>
+      {!isAdmin && (
+        <p className="flex items-center gap-3 rounded-2xl bg-soft-2 p-3 text-sm text-graphite">
+          <LincoAvatar size="size-9" />
+          Os sinistros dos seus clientes são abertos pela Direção. Aqui acompanha o estado e as observações de cada processo.
+        </p>
+      )}
+
+      <Panel title={isAdmin ? 'Processos' : 'Acompanhamento'} hint={isAdmin ? 'toque para ver e escrever notas' : 'toque para ver as observações da Direção'}>
         {list.length === 0 ? (
           <Empty>Sem sinistros nesta vista.</Empty>
         ) : (
@@ -136,7 +148,7 @@ export function Sinistros() {
                     <Avatar name={cl?.name ?? '?'} />
                     <div className="min-w-0 flex-1">
                       <p className="flex flex-wrap items-center gap-2 font-semibold">
-                        <span className="truncate">{c.process_number}</span>
+                        <span className="truncate">{isAdmin || c.process_number ? claimLabel(c) : cl?.name ?? 'Sinistro'}</span>
                         <Badge className={CLAIM_STATUS[c.status].tone}>{CLAIM_STATUS[c.status].label}</Badge>
                       </p>
                       <p className="truncate text-sm text-graphite">
@@ -159,7 +171,7 @@ export function Sinistros() {
       </Panel>
 
       {openId && <ClaimModal id={openId} onClose={() => setOpenId(null)} />}
-      {creating && <NewClaimModal onClose={() => setCreating(false)} onCreated={() => setFilter('abertos')} />}
+      {creating && <NewClaimModal onClose={() => setCreating(false)} onCreated={(id) => { setFilter('abertos'); setOpenId(id) }} />}
     </div>
   )
 }
@@ -190,7 +202,7 @@ function ClaimModal({ id, onClose }: { id: string; onClose: () => void }) {
 
   async function setStatus(status: ClaimStatus) {
     try {
-      await saveClaim({ id: c!.id, client_id: c!.client_id, process_number: c!.process_number, status })
+      await saveClaim({ id: c!.id, client_id: c!.client_id, status })
       toast(`Estado: ${CLAIM_STATUS[status].label}`)
     } catch (e) {
       toast(errMsg(e, 'Erro ao atualizar.'), 'error')
@@ -198,15 +210,19 @@ function ClaimModal({ id, onClose }: { id: string; onClose: () => void }) {
   }
 
   return (
-    <Modal open title={`Sinistro ${c.process_number}`} onClose={onClose}>
+    <Modal open title={c.process_number ? `Sinistro ${c.process_number}` : `Sinistro · ${cl?.name ?? ''}`} onClose={onClose}>
       <div className="grid grid-cols-2 gap-3 text-sm">
         <Info label="Cliente">{cl?.name ?? '—'}</Info>
         <Info label="Seguradora">{insurerName(c.insurer_id)}</Info>
         <Info label="Apólice">{policy ? `${policy.policy_number} · ${policy.line}` : '—'}</Info>
         <Info label="Aberto em">{formatDate(c.opened_at)}</Info>
+        <Info label="Nº do processo">{c.process_number ?? '—'}</Info>
         {isAdmin && <Info label="Promotor">{promoterName(cl?.promoter_id ?? null)}</Info>}
         {isAdmin && <Info label="Próximo aviso">{c.next_check_date ? formatDate(c.next_check_date) : '—'}</Info>}
       </div>
+
+      {isAdmin && !c.process_number && <ProcessNumber claimId={c.id} clientId={c.client_id} />}
+      {isAdmin && <NotifyPromoter claimId={c.id} />}
 
       {isAdmin ? (
         <Field label="Estado">
@@ -263,25 +279,84 @@ function Info({ label, children }: { label: string; children: React.ReactNode })
   )
 }
 
-function NewClaimModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
+/** Direção: acrescentar o nº do processo quando a seguradora o der. */
+function ProcessNumber({ claimId, clientId }: { claimId: string; clientId: string }) {
+  const { claims, saveClaim } = useData()
+  const toast = useToast()
+  const [v, setV] = useState('')
+  const duplicate = !!v.trim() && claims.some((c) => c.id !== claimId && c.process_number?.trim().toLowerCase() === v.trim().toLowerCase())
+  return (
+    <div className="flex items-end gap-2">
+      <Field label="Nº do processo (quando a seguradora o der)">
+        <input className="input" value={v} onChange={(e) => setV(e.target.value)} placeholder="Ex.: SIN-2026-00123" />
+        {duplicate && <span className="mt-1 block text-xs text-danger">Já existe um sinistro com este número.</span>}
+      </Field>
+      <button
+        className="btn-ghost mb-0.5"
+        disabled={!v.trim() || duplicate}
+        onClick={async () => {
+          try {
+            await saveClaim({ id: claimId, client_id: clientId, process_number: v.trim() })
+            toast('Nº do processo guardado.')
+          } catch (e) {
+            toast(errMsg(e, 'Erro ao guardar.'), 'error')
+          }
+        }}
+      >
+        Guardar
+      </button>
+    </div>
+  )
+}
+
+/** Direção: informar o promotor do cliente (WhatsApp) sobre o sinistro. */
+function NotifyPromoter({ claimId }: { claimId: string }) {
+  const { claims, profiles } = useData()
+  const { client, insurerName } = useLookups()
+  const c = claims.find((x) => x.id === claimId)
+  const cl = c ? client(c.client_id) : undefined
+  const promoter = profiles.find((p) => p.id === cl?.promoter_id)
+  if (!c || !cl) return null
+  if (!promoter) return <p className="text-xs text-graphite">Este cliente não tem promotor atribuído.</p>
+  const text = `Olá ${promoter.full_name.split(' ')[0]}! Abrimos um sinistro do seu cliente ${cl.name}` +
+    `${c.insurer_id ? ` na ${insurerName(c.insurer_id)}` : ''}${c.process_number ? ` (processo ${c.process_number})` : ''}.` +
+    `${c.description ? ` ${c.description}` : ''} Pode acompanhar em Sinistros na Lusoseg.`
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-emerald-50 p-3 text-sm">
+      <span className="min-w-0 flex-1">Informar <strong>{promoter.full_name}</strong> (promotor do cliente).</span>
+      {promoter.phone ? <WhatsAppAction phone={promoter.phone} text={text} /> : <span className="text-xs text-graphite">Sem telemóvel na Equipa.</span>}
+    </div>
+  )
+}
+
+function NewClaimModal({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
   const { clients, policies, insurers, claims, saveClaim } = useData()
+  const { promoterName } = useLookups()
   const toast = useToast()
   const [f, setF] = useState({ client_id: '', policy_id: '', insurer_id: '', process_number: '', opened_at: todayISO(), description: '' })
+  const [q, setQ] = useState('')
+  // Associação pelo NIF: escolher o contribuinte mostra todas as apólices dele.
+  const found = useMemo(() => {
+    const t = q.trim().toLowerCase()
+    if (!t) return clients
+    return clients.filter((c) => c.name.toLowerCase().includes(t) || (c.nif ?? '').includes(t))
+  }, [clients, q])
+  const chosen = clients.find((c) => c.id === f.client_id)
   const clientPolicies = policies.filter((p) => p.client_id === f.client_id)
-  const duplicate = claims.some((c) => c.process_number.trim().toLowerCase() === f.process_number.trim().toLowerCase())
+  const duplicate = !!f.process_number.trim() && claims.some((c) => c.process_number?.trim().toLowerCase() === f.process_number.trim().toLowerCase())
 
   async function save() {
     try {
-      await saveClaim({
+      const id = await saveClaim({
         client_id: f.client_id,
-        process_number: f.process_number.trim(),
+        process_number: f.process_number.trim() || null,
         policy_id: f.policy_id || null,
         insurer_id: f.insurer_id || null,
         opened_at: f.opened_at,
         description: f.description.trim() || null,
       })
-      toast(`Sinistro aberto. A Direção é avisada de ${CLAIM_CHECK_DAYS} em ${CLAIM_CHECK_DAYS} dias.`)
-      onCreated()
+      toast(`Sinistro aberto. Informe o promotor; a Direção é avisada de ${CLAIM_CHECK_DAYS} em ${CLAIM_CHECK_DAYS} dias.`)
+      onCreated(id)
       onClose()
     } catch (e) {
       toast(errMsg(e, 'Erro ao abrir sinistro.'), 'error')
@@ -296,21 +371,23 @@ function NewClaimModal({ onClose, onCreated }: { onClose: () => void; onCreated:
       footer={
         <>
           <button className="btn-ghost" onClick={onClose}>Cancelar</button>
-          <button className="btn-primary" disabled={!f.client_id || !f.process_number.trim() || duplicate} onClick={() => void save()}>
+          <button className="btn-primary" disabled={!f.client_id || duplicate} onClick={() => void save()}>
             <FileWarning className="size-4" /> Abrir processo
           </button>
         </>
       }
     >
-      <Field label="Nº do processo">
-        <input className="input" value={f.process_number} onChange={(e) => setF({ ...f, process_number: e.target.value })} placeholder="Ex.: SIN-2026-00123" />
-        {duplicate && <span className="mt-1 block text-xs text-danger">Já existe um sinistro com este número.</span>}
-      </Field>
-      <Field label="Cliente">
+      <Field label="Cliente (nome ou NIF)">
+        <input className="input mb-2" placeholder="Procurar por nome ou NIF" value={q} onChange={(e) => setQ(e.target.value)} />
         <select className="input" value={f.client_id} onChange={(e) => setF({ ...f, client_id: e.target.value, policy_id: '' })}>
           <option value="">Escolher…</option>
-          {clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          {found.map((c) => <option key={c.id} value={c.id}>{c.name}{c.nif ? ` · NIF ${c.nif}` : ''}</option>)}
         </select>
+        {chosen && (
+          <span className="mt-1 block text-xs text-graphite">
+            {clientPolicies.length} {clientPolicies.length === 1 ? 'apólice' : 'apólices'} neste NIF · promotor: {promoterName(chosen.promoter_id)}
+          </span>
+        )}
       </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Apólice">
@@ -334,8 +411,15 @@ function NewClaimModal({ onClose, onCreated }: { onClose: () => void; onCreated:
           </select>
         </Field>
       </div>
-      <Field label="Data de abertura"><input type="date" className="input" value={f.opened_at} onChange={(e) => setF({ ...f, opened_at: e.target.value || todayISO() })} /></Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Nº do processo (opcional)">
+          <input className="input" value={f.process_number} onChange={(e) => setF({ ...f, process_number: e.target.value })} placeholder="Pode ficar para depois" />
+          {duplicate && <span className="mt-1 block text-xs text-danger">Já existe um sinistro com este número.</span>}
+        </Field>
+        <Field label="Data de abertura"><input type="date" className="input" value={f.opened_at} onChange={(e) => setF({ ...f, opened_at: e.target.value || todayISO() })} /></Field>
+      </div>
       <Field label="Descrição"><textarea className="input min-h-20" value={f.description} onChange={(e) => setF({ ...f, description: e.target.value })} /></Field>
+      <p className="text-xs text-graphite">Depois de abrir, use "Informar promotor" na ficha do sinistro. O promotor vê o processo e as suas notas na app.</p>
     </Modal>
   )
 }

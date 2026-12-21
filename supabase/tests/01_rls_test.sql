@@ -66,14 +66,30 @@ do $$ begin
   insert into claim_notes (claim_id, body) values ('20000000-0000-0000-0000-000000000001', 'nota do promotor');
   raise exception 'FAIL promotor escreveu nota';
 exception when insufficient_privilege then raise notice 'OK promotor não escreve notas'; end $$;
--- P1 pode abrir sinistro para o seu cliente
-insert into claims (client_id, process_number) values ('10000000-0000-0000-0000-000000000001', 'SIN-003');
+-- P1 não abre nem edita sinistros (só a Direção); acompanha em leitura
+do $$ begin
+  insert into claims (client_id, process_number) values ('10000000-0000-0000-0000-000000000001', 'SIN-003');
+  raise exception 'FAIL promotor abriu sinistro';
+exception when insufficient_privilege then raise notice 'OK promotor não abre sinistros'; end $$;
+update claims set description = 'alterado pelo promotor' where process_number = 'SIN-001';
+do $$ begin assert (select description from claims where process_number='SIN-001') is distinct from 'alterado pelo promotor', 'promotor editou sinistro'; raise notice 'OK promotor não edita sinistros'; end $$;
+-- P1 não muda a sua própria % de comissão
+do $$ begin
+  update profiles set commission_rate = 0.9 where id = 'b0000000-0000-0000-0000-000000000001';
+  raise exception 'FAIL promotor mudou comissão';
+exception when raise_exception then
+  if sqlerrm like 'FAIL%' then raise; end if; raise notice 'OK promotor não muda comissão'; end $$;
 -- lead final stage clears follow-up
 update leads set stage='confirmado';
 do $$ begin assert (select follow_up_date from leads limit 1) is null and (select confirmed_at from leads limit 1) is not null; raise notice 'OK etapa final'; end $$;
 
 -- Admin
 set request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000001';
+-- Direção abre sinistro sem nº de processo
+insert into claims (client_id) values ('10000000-0000-0000-0000-000000000001');
+insert into claims (client_id, process_number) values ('10000000-0000-0000-0000-000000000001', 'SIN-003');
+update profiles set commission_rate = 0.4 where id = 'b0000000-0000-0000-0000-000000000001';
+do $$ begin assert (select commission_rate from profiles where id='b0000000-0000-0000-0000-000000000001') = 0.4; raise notice 'OK Direção define comissão'; end $$;
 do $$ begin
   assert (select count(*) from clients) = 3, 'admin ve 3 clientes da mediadora';
   assert not exists (select 1 from clients where name='Cliente Outra'), 'admin nao ve outra mediadora';
@@ -139,7 +155,7 @@ do $$ begin
   assert public.is_admin(), 'dono é Direção';
   assert (select name from tenants) = 'Nova Mediadora';
   assert (select max_promoters from tenants) = 2;
-  assert (select count(*) from insurers) = 7;
+  assert (select count(*) from insurers) = 10;
   assert (select count(*) from pending_members) = 1 and (select email from pending_members) = 'luiz@nova.pt';
   assert (select count(*) from clients) = 0, 'mediadora nova sem dados de outras';
   raise notice 'OK ativação cria mediadora, Direção, seguradoras e convite do Luiz';

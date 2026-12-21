@@ -2,7 +2,9 @@ import { errMsg } from '@/lib/errors'
 import { CalendarClock, Check } from 'lucide-react'
 import { useData, useLookups } from '@/data/store'
 import { useAuth } from '@/lib/auth'
-import { addDays, todayISO } from '@/lib/format'
+import { addDays, formatDate, todayISO } from '@/lib/format'
+import { feriasAlerts } from '@/lib/ferias'
+import { Link } from 'react-router-dom'
 import { Money } from '@/lib/privacy'
 import { bucketReminders } from '@/lib/reminders'
 import type { Lead } from '@/lib/types'
@@ -12,11 +14,13 @@ import { WhatsAppAction } from '@/components/WhatsAppButton'
 
 export function Lembretes() {
   const { profile } = useAuth()
-  const { leads, updateLead } = useData()
+  const { leads, updateLead, clients, timesheets, setTimesheetStatus } = useData()
   const { promoterName } = useLookups()
   const toast = useToast()
   const b = bucketReminders(leads)
   const today = todayISO()
+  const f = feriasAlerts(clients, timesheets, today)
+  const ferias = [...f.overdue, ...f.today, ...f.next7]
 
   async function act(l: Lead, patch: Partial<Lead>, msg: string) {
     try {
@@ -35,8 +39,41 @@ export function Lembretes() {
 
   return (
     <>
-      <PageHeader title="Central de Lembretes" subtitle="Follow-ups das leads em aberto" />
+      <PageHeader title="Central de Lembretes" subtitle="Follow-ups das leads em aberto e entregas das folhas de férias" />
       <div className="space-y-4">
+        {ferias.length > 0 && (
+          <Panel
+            title={<span className="flex items-center gap-2"><i className="size-2.5 rounded-full bg-warn" />Folhas de férias</span>}
+            hint={<Link to="/folhas-ferias" className="font-semibold text-accent">{ferias.length} por entregar · abrir</Link>}
+          >
+            <ul className="divide-y divide-line">
+              {ferias.map((a) => {
+                const late = a.due < today
+                return (
+                  <li key={`${a.client.id}-${a.period}`} className="flex items-center gap-3 py-3">
+                    <DateChip iso={a.due} tone={late ? 'text-danger' : a.due === today ? 'text-warn' : ''} />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate font-semibold">{a.client.name}</p>
+                      <p className={`truncate text-sm ${late ? 'text-danger' : 'text-graphite'}`}>
+                        {late ? 'Atrasada' : a.due === today ? 'Entrega hoje' : `Entrega a ${formatDate(a.due)}`}
+                        {profile?.role === 'admin' && a.client.promoter_id && ` · ${promoterName(a.client.promoter_id)}`}
+                      </p>
+                    </div>
+                    <WhatsAppAction round phone={a.client.phone} text={`Olá! Lembramos a entrega da folha de férias deste mês. Obrigado!`} />
+                    <button
+                      className="circle-btn hover:border-ok hover:bg-ok hover:text-white"
+                      aria-label="Marcar como realizada"
+                      title="Marcar como realizada"
+                      onClick={() => void setTimesheetStatus(a.client.id, a.period, 'realizada').then(() => toast('Folha de férias realizada.'), (e) => toast(errMsg(e, 'Erro ao atualizar.'), 'error'))}
+                    >
+                      <Check className="size-4" />
+                    </button>
+                  </li>
+                )
+              })}
+            </ul>
+          </Panel>
+        )}
         {sections.map((s) => (
           <Panel
             key={s.title}

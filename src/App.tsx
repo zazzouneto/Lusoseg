@@ -32,11 +32,13 @@ export function App() {
           <Route path="clientes" element={<Clientes />} />
           <Route path="leads" element={<Leads />} />
           <Route path="lembretes" element={<Lembretes />} />
-          <Route path="folha-ponto" element={<FolhaPonto />} />
+          <Route path="folhas-ferias" element={<FolhaPonto />} />
+          <Route path="folha-ponto" element={<Navigate to="/folhas-ferias" replace />} />
           <Route path="sinistros" element={<Sinistros />} />
           {/* Rotas da Direção. A proteção real é o RLS; isto é apenas UX. */}
           {isAdmin && <Route path="equipa" element={<Equipa />} />}
-          {isAdmin && <Route path="batimento" element={<Batimento />} />}
+          {isAdmin && <Route path="relatorios-comissao" element={<Batimento />} />}
+          {isAdmin && <Route path="batimento" element={<Navigate to="/relatorios-comissao" replace />} />}
           {/* Painel Impact Force: só o dono da plataforma (protegido também na BD). */}
           {isPlatformAdmin && <Route path="impact-force" element={<Plataforma />} />}
           <Route path="*" element={<Navigate to="/" replace />} />

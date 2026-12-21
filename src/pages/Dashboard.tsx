@@ -7,14 +7,16 @@ import { useAuth } from '@/lib/auth'
 import { MONTHS, currentPeriod, formatEUR, todayISO } from '@/lib/format'
 import { Money } from '@/lib/privacy'
 import { bucketReminders } from '@/lib/reminders'
+import { feriasAlerts } from '@/lib/ferias'
 import { LEAD_STAGES } from '@/lib/types'
 import { Avatar, DateChip, Empty, Kpi, Panel, ProgressBar } from '@/components/ui'
 import { useToast } from '@/components/Toast'
 import { WhatsAppAction } from '@/components/WhatsAppButton'
-import { claimsToCheck, sinceText } from './Sinistros'
+import { claimLabel, claimsToCheck, sinceText } from './Sinistros'
 import { Link } from 'react-router-dom'
 import { BellRing } from 'lucide-react'
 import { FaturacaoMensal } from './FaturacaoMensal'
+import { ComissoesPromotores, VolumeCarteira } from './Comissoes'
 
 // Séries de ramos derivadas da identidade (navy → accent → neutros).
 const SERIES = ['#232B54', '#3B5199', '#6F84C4', '#A9B7E0', '#525C6E', '#94A3B8', '#D97706']
@@ -43,6 +45,8 @@ export function Dashboard() {
   }, [policies, clients, timesheets, leads, period, month])
 
   const r = useMemo(() => bucketReminders(leads), [leads])
+  const ferias = useMemo(() => feriasAlerts(clients, timesheets), [clients, timesheets])
+  const feriasNow = [...ferias.overdue, ...ferias.today]
   const attention = [...r.overdue, ...r.today]
 
   const byInsurer = useMemo(() => {
@@ -91,8 +95,28 @@ export function Dashboard() {
 
   return (
     <div className="space-y-4">
-      <Panel title="Precisam de atenção" hint="lembretes atrasados e para hoje">
+      <Panel title="Precisam de atenção" hint="lembretes e folhas de férias atrasados e para hoje">
+        {feriasNow.length > 0 && (
+          <ul className="mb-1 divide-y divide-line border-b border-line">
+            {feriasNow.map((a) => (
+              <li key={`${a.client.id}-${a.period}`}>
+                <Link to="/folhas-ferias" className="flex items-center gap-3 py-2.5">
+                  <DateChip iso={a.due} tone={a.due < todayISO() ? 'text-danger' : 'text-warn'} />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold">{a.client.name}</p>
+                    <p className="truncate text-sm text-graphite">
+                      Folha de férias · {a.due < todayISO() ? 'atrasada' : 'entrega hoje'}
+                      {isAdmin && a.client.promoter_id && ` · ${promoterName(a.client.promoter_id)}`}
+                    </p>
+                  </div>
+                  <span className="btn-ghost px-3 py-1.5">Abrir</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
         {attention.length === 0 ? (
+          feriasNow.length ? null :
           <Empty>Tudo em dia. Sem lembretes atrasados nem para hoje. 🎉</Empty>
         ) : (
           <ul className="divide-y divide-line">
@@ -128,7 +152,7 @@ export function Dashboard() {
                 <Link to={`/sinistros?id=${c.id}`} className="flex items-center gap-3 py-2.5">
                   <DateChip iso={c.next_check_date!} tone="text-warn" />
                   <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold">{c.process_number}</p>
+                    <p className="truncate font-semibold">{claimLabel(c)}</p>
                     <p className="truncate text-sm">{client(c.client_id)?.name ?? '—'}</p>
                     <p className="truncate text-xs text-graphite">{insurerName(c.insurer_id)} · atualizado {sinceText(c.last_update_at)}</p>
                   </div>
@@ -141,7 +165,7 @@ export function Dashboard() {
       )}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <Kpi label="Folhas de ponto" value={`${k.tsPct}%`} hint={`${k.tsDone} de ${k.tsTotal} confirmadas este mês`} tone={k.tsPct === 100 ? 'text-ok' : 'text-warn'} />
+        <Kpi label="Folhas de férias" value={`${k.tsPct}%`} hint={`${k.tsDone} de ${k.tsTotal} entregues este mês${ferias.overdue.length ? ` · ${ferias.overdue.length} atrasada(s)` : ''}`} tone={k.tsPct === 100 ? 'text-ok' : 'text-warn'} />
         <Kpi label="Fechadas / confirmadas" value={`${k.closed} / ${k.confirmed}`} hint="aguardando lista vs. confirmadas" />
         <Kpi label={`Renovam em ${MONTHS[month - 1].toLowerCase()}`} value={k.renewCount} hint={<Money v={k.renewVolume} />} tone="text-accent" />
         <Kpi label="Carteira" value={k.clients} hint={`clientes · ${k.policies} apólices ativas`} />
@@ -149,6 +173,8 @@ export function Dashboard() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         {isAdmin && <FaturacaoMensal />}
+        {isAdmin && <ComissoesPromotores />}
+        {isAdmin && <VolumeCarteira />}
 
         {isAdmin && (
           <Panel title="Promotores" hint="volume de carteira">

@@ -1,8 +1,8 @@
-﻿Fidelidade - Listagem de Carteira do Mediador;;;;;;
-Mediador: 123456 - More Segurgal;;;;;;
-;;;;;;
-Apólice;Tomador;NIF;Ramo;Prémio Total (€);Matrícula/Objeto;Data Vencimento
-AT 77120;Padaria Estrela do Dão, Lda;509000001;Acidentes de Trabalho;3.124,00;Rua do Comércio 14, Viseu;01/01/2027
-AU-55999;Carla Sousa;200000004;Automóvel;399,40;AB-34-CD;15/02/2027
-AU-60418;Café Rossio, Lda;518000008;Automóvel;455,00;AH-27-QX;10/12/2027
-MR-90410;Manuel Ferreira;200000002;Multirriscos Habitação;238,50;Rua Formosa 88, Viseu;01/06/2027
+﻿Fidelidade - Listagem de Carteira do Mediador;;;;;;;
+Mediador: 123456 - More Segurgal;;;;;;;
+;;;;;;;
+Apólice;Tomador;NIF;Ramo;Prémio Total (€);Comissão (€);Matrícula/Objeto;Data Vencimento
+AT 77120;Padaria Estrela do Dão, Lda;509000001;Acidentes de Trabalho;3.124,00;26,03;Rua do Comércio 14, Viseu;01/01/2027
+AU-55999;Carla Sousa;200000004;Automóvel;399,40;3,99;AB-34-CD;15/02/2027
+AU-60418;Café Rossio, Lda;518000008;Automóvel;455,00;4,55;AH-27-QX;10/12/2027
+MR-90410;Manuel Ferreira;200000002;Multirriscos Habitação;238,50;3,98;Rua Formosa 88, Viseu;01/06/2027

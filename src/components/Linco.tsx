@@ -5,7 +5,8 @@ import { useAuth } from '@/lib/auth'
 import { useData } from '@/data/store'
 import { bucketReminders } from '@/lib/reminders'
 import { claimsToCheck } from '@/pages/Sinistros'
-import { MONTHS, currentPeriod, todayISO, whatsappLink } from '@/lib/format'
+import { MONTHS, todayISO, whatsappLink } from '@/lib/format'
+import { feriasAlerts } from '@/lib/ferias'
 import { SUPPORT_WHATSAPP } from '@/lib/supabase'
 
 const asset = (f: string) => `${import.meta.env.BASE_URL}${f}`
@@ -25,7 +26,7 @@ interface Tip { icon: string; text: string; tone: Tone; action?: { label: string
 const TIPS = [
   'Um WhatsApp no próprio dia do follow-up fecha mais negócios do que três chamadas na semana seguinte.',
   'Clientes com Acidentes de Trabalho costumam precisar também de Multirriscos Empresa. Vale a pena perguntar.',
-  'Marque as folhas de ponto logo que as recebe: no fim do mês tudo se acumula.',
+  'Marque as folhas de férias logo que as recebe: o Linco avisa pela data de entrega de cada cliente.',
   'Antes de cada renovação, confirme o capital seguro e as viaturas da frota. Evita surpresas no sinistro.',
   'Use o olho na faixa azul para esconder os valores quando mostrar o ecrã a um cliente.',
   'Carregue em "/" em qualquer ecrã para procurar um cliente, NIF, apólice ou matrícula.',
@@ -44,7 +45,6 @@ function useAdvice(): Tip[] {
   return useMemo(() => {
     const isAdmin = profile?.role === 'admin'
     const tips: Tip[] = []
-    const day = Number(todayISO().slice(8, 10))
     const month = Number(todayISO().slice(5, 7))
 
     // Base vazia: guiar os primeiros passos.
@@ -66,15 +66,16 @@ function useAdvice(): Tip[] {
       if (c) tips.push({ icon: '🛟', text: `${c} ${c === 1 ? 'sinistro está' : 'sinistros estão'} há 3 dias sem novidades. Ligue à seguradora.`, tone: 'warn', action: { label: 'Verificar', to: '/sinistros' } })
     }
 
-    const tsClients = clients.filter((c) => c.requires_timesheet)
-    const tsDone = timesheets.filter((t) => t.period === currentPeriod() && t.status === 'realizada').length
-    const tsMissing = tsClients.length - tsDone
-    if (tsMissing > 0 && day >= 15) tips.push({ icon: '🗓️', text: `Faltam ${tsMissing} folhas de ponto este mês e já vamos a dia ${day}.`, tone: day >= 25 ? 'danger' : 'warn', action: { label: 'Folha de Ponto', to: '/folha-ponto' } })
+    // Folhas de Férias: alertas pela data de entrega de cada cliente.
+    const f = feriasAlerts(clients, timesheets)
+    if (f.overdue.length) tips.push({ icon: '🗓️', text: `${f.overdue.length} ${f.overdue.length === 1 ? 'folha de férias passou' : 'folhas de férias passaram'} da data de entrega.`, tone: 'danger', action: { label: 'Folhas de Férias', to: '/folhas-ferias' } })
+    if (f.today.length) tips.push({ icon: '🗓️', text: `${f.today.length} ${f.today.length === 1 ? 'folha de férias tem' : 'folhas de férias têm'} entrega hoje.`, tone: 'warn', action: { label: 'Folhas de Férias', to: '/folhas-ferias' } })
+    else if (f.next7.length) tips.push({ icon: '🗓️', text: `${f.next7.length} ${f.next7.length === 1 ? 'folha de férias a entregar' : 'folhas de férias a entregar'} nos próximos 7 dias.`, tone: 'info', action: { label: 'Folhas de Férias', to: '/folhas-ferias' } })
 
     const renew = policies.filter((p) => p.active && p.renewal_month === (month % 12) + 1).length
     if (renew) tips.push({ icon: '🔁', text: `${renew} ${renew === 1 ? 'apólice renova' : 'apólices renovam'} em ${MONTHS[month % 12].toLowerCase()}. Boa altura para rever coberturas.`, tone: 'info', action: { label: 'Ver clientes', to: '/clientes' } })
 
-    const noFollow = leads.filter((l) => !l.follow_up_date && ['novo', 'em_cotacao', 'proposta_enviada'].includes(l.stage)).length
+    const noFollow = leads.filter((l) => !l.follow_up_date && l.stage === 'novo').length
     if (noFollow) tips.push({ icon: '🎯', text: `${noFollow} ${noFollow === 1 ? 'lead em aberto não tem' : 'leads em aberto não têm'} data de follow-up.`, tone: 'warn', action: { label: 'Ver leads', to: '/leads' } })
 
     const waiting = leads.filter((l) => l.stage === 'fechado_aguardando').length

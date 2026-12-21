@@ -1,12 +1,7 @@
 export type Role = 'admin' | 'promoter'
 
-export type LeadStage =
-  | 'novo'
-  | 'em_cotacao'
-  | 'proposta_enviada'
-  | 'fechado_aguardando'
-  | 'confirmado'
-  | 'perdido'
+/** Funil: Novo → Fechado (Aguardando Lista) → Confirmado / Perdido. */
+export type LeadStage = 'novo' | 'fechado_aguardando' | 'confirmado' | 'perdido'
 
 export type TimesheetStatus = 'pendente' | 'em_andamento' | 'realizada'
 
@@ -24,6 +19,10 @@ export interface Profile {
   full_name: string
   phone: string | null
   active: boolean
+  /** Parte do promotor na comissão da apólice (0.5 = 50%). */
+  commission_rate?: number | null
+  /** false = promotor só para comissões, sem conta na app (demo). */
+  app_access?: boolean
 }
 
 export interface Insurer {
@@ -39,6 +38,8 @@ export interface Client {
   phone: string | null
   email: string | null
   requires_timesheet: boolean
+  /** Folhas de Férias: data de entrega (repete todos os meses nesse dia). */
+  timesheet_date?: string | null
   notes: string | null
 }
 
@@ -82,8 +83,6 @@ export interface TimesheetConfirmation {
 
 export const LEAD_STAGES: { id: LeadStage; label: string; tone: string }[] = [
   { id: 'novo', label: 'Novo', tone: 'bg-slate-100 text-graphite' },
-  { id: 'em_cotacao', label: 'Em Cotação', tone: 'bg-soft-2 text-accent' },
-  { id: 'proposta_enviada', label: 'Proposta Enviada', tone: 'bg-indigo-50 text-indigo-700' },
   { id: 'fechado_aguardando', label: 'Fechado (Aguardando Lista)', tone: 'bg-amber-50 text-warn' },
   { id: 'confirmado', label: 'Confirmado na Seguradora', tone: 'bg-emerald-50 text-ok' },
   { id: 'perdido', label: 'Perdido', tone: 'bg-red-50 text-danger' },
@@ -95,6 +94,13 @@ export const TIMESHEET_STATUS: Record<TimesheetStatus, { label: string; tone: st
   realizada: { label: 'Realizada', tone: 'bg-emerald-50 text-ok', next: 'pendente' },
 }
 
+/** Etapas antigas (Em Cotação, Proposta Enviada) passam a Novo. */
+export const normalizeStage = (s: string): LeadStage => (LEAD_STAGES.some((x) => x.id === s) ? (s as LeadStage) : 'novo')
+
+/** Comissões: parte do promotor por omissão e desconto aplicado à comissão bruta. */
+export const DEFAULT_COMMISSION_RATE = 0.5
+export const COMMISSION_DEDUCTION = 0.02
+
 export const LINES = ['Automóvel', 'Saúde', 'Acidentes de Trabalho', 'Multirriscos Habitação', 'Multirriscos Empresa', 'Vida', 'Responsabilidade Civil']
 
 export type ClaimStatus = 'aberto' | 'em_curso' | 'encerrado'
@@ -104,7 +110,8 @@ export interface Claim {
   client_id: string
   policy_id: string | null
   insurer_id: string | null
-  process_number: string
+  /** Opcional: a seguradora pode ainda não ter dado o número. */
+  process_number: string | null
   description: string | null
   status: ClaimStatus
   opened_at: string // YYYY-MM-DD
@@ -141,7 +148,7 @@ export interface PendingMember {
 
 // ---------------- Batimento de listas das seguradoras ----------------
 /** Campos que a app precisa de ler da lista da seguradora. */
-export type BatField = 'policy_number' | 'premium' | 'nif' | 'holder_name' | 'line' | 'phone' | 'email' | 'insured_object' | 'renewal'
+export type BatField = 'policy_number' | 'premium' | 'commission' | 'nif' | 'holder_name' | 'line' | 'phone' | 'email' | 'insured_object' | 'renewal'
 /** Mapa campo → título da coluna no ficheiro da seguradora (guardado por seguradora). */
 export type ColumnMap = Partial<Record<BatField, string>>
 
@@ -159,6 +166,8 @@ export interface BatSummary {
   leads_confirmadas: number
   clientes_criados: number
   apolices_criadas: number
+  /** Comissão total da lista (€). */
+  comissao: number
 }
 
 export interface InsurerUpload {
@@ -181,12 +190,22 @@ export interface InsurerUploadRow {
   line: string | null
   premium: number
   policy_id: string | null
-  status: 'coincide' | 'nova'
+  /** em_falta = apólice ativa da carteira que não veio nesta lista. */
+  status: 'coincide' | 'nova' | 'em_falta'
+  /** Comissão da linha no relatório da seguradora (€). */
+  commission?: number | null
   phone?: string | null
   email?: string | null
   insured_object?: string | null
   /** Mês de renovação lido da lista (1..12). */
   renewal_month?: number | null
+}
+
+/** Comissão de uma linha de uma lista validada (para as comissões dos promotores). */
+export interface CommissionLine {
+  upload_id: string
+  policy_id: string | null
+  commission: number
 }
 
 /** Total de uma lista validada num ramo (Visão geral). */

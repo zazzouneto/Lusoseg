@@ -1,4 +1,4 @@
-import type { Claim, ClaimNote, Client, Insurer, InsurerColumnMap, InsurerUpload, InsurerUploadRow, Lead, Policy, Profile, Tenant, TimesheetConfirmation } from '@/lib/types'
+import { normalizeStage, type Claim, ClaimNote, Client, Insurer, InsurerColumnMap, InsurerUpload, InsurerUploadRow, Lead, Policy, Profile, Tenant, TimesheetConfirmation } from '@/lib/types'
 import * as demo from './demo'
 import { demoCodes, markDemoCodeUsed } from '@/lib/platform'
 
@@ -25,7 +25,8 @@ export interface LocalDb {
 }
 
 const MODE_KEY = 'lusoseg:modo'
-const dbKey = (m: DemoMode) => `lusoseg:db:${m}`
+// Os dados de exemplo mudaram com as regras de dez/2026 (v2); a base "zero" é migrada no lugar.
+const dbKey = (m: DemoMode) => (m === 'exemplo' ? 'lusoseg:db:v2:exemplo' : `lusoseg:db:${m}`)
 
 export const getMode = (): DemoMode => (localStorage.getItem(MODE_KEY) === 'zero' ? 'zero' : 'exemplo')
 export const setMode = (m: DemoMode) => localStorage.setItem(MODE_KEY, m)
@@ -58,11 +59,22 @@ export function seed(m: DemoMode): LocalDb {
 export function loadDb(m: DemoMode = getMode()): LocalDb {
   try {
     const raw = localStorage.getItem(dbKey(m))
-    if (raw) return { ...seed(m), ...(JSON.parse(raw) as Partial<LocalDb>) }
+    if (raw) return migrate({ ...seed(m), ...(JSON.parse(raw) as Partial<LocalDb>) })
   } catch {
     /* dados corrompidos → volta ao início */
   }
   return seed(m)
+}
+
+/** Bases guardadas antes das regras novas: seguradoras novas e etapas antigas das leads. */
+function migrate(db: LocalDb): LocalDb {
+  const names = new Set(db.insurers.map((i) => i.name.toLowerCase()))
+  const missing = demo.DEMO_INSURER_NAMES.filter((n) => !names.has(n.toLowerCase()))
+  return {
+    ...db,
+    insurers: [...db.insurers, ...missing.map((name) => ({ id: crypto.randomUUID(), name }))],
+    leads: db.leads.map((l) => ({ ...l, stage: normalizeStage(l.stage) })),
+  }
 }
 
 export const saveDb = (m: DemoMode, db: LocalDb) => localStorage.setItem(dbKey(m), JSON.stringify(db))

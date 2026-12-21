@@ -59,6 +59,9 @@ create table if not exists public.profiles (
   active      boolean not null default true,
   created_at  timestamptz not null default now()
 );
+-- Parte do promotor na comissão das suas apólices (0.5 = 50%; há promotores a 40%).
+alter table public.profiles add column if not exists commission_rate numeric(5,4) not null default 0.5
+  check (commission_rate between 0 and 1);
 create index if not exists profiles_tenant_idx on public.profiles (tenant_id);
 
 -- Seguradoras (por tenant, para permitir listas diferentes por mediadora).
@@ -79,11 +82,13 @@ create table if not exists public.clients (
   nif                 text check (nif is null or nif ~ '^[0-9]{9}$'),  -- NIF / NIPC
   phone               text,
   email               text,
-  requires_timesheet  boolean not null default false, -- exige confirmação mensal de folha de ponto
+  requires_timesheet  boolean not null default false, -- entrega mensal de folha de férias
   notes               text,
   created_at          timestamptz not null default now(),
   updated_at          timestamptz not null default now()
 );
+-- Folhas de Férias: data de entrega (repete-se todos os meses nesse dia; os alertas seguem-na).
+alter table public.clients add column if not exists timesheet_date date;
 create index if not exists clients_tenant_idx   on public.clients (tenant_id);
 create index if not exists clients_promoter_idx on public.clients (promoter_id);
 create index if not exists clients_nif_idx      on public.clients (tenant_id, nif);
@@ -154,7 +159,7 @@ create table if not exists public.claims (
   client_id        uuid not null references public.clients (id) on delete cascade,
   policy_id        uuid references public.policies (id) on delete set null,
   insurer_id       uuid references public.insurers (id) on delete set null,
-  process_number   text not null,                    -- Nº do processo de sinistro
+  process_number   text,                             -- Nº do processo de sinistro (opcional: pode chegar depois)
   description      text,
   status           public.claim_status not null default 'aberto',
   opened_at        date not null default current_date,
@@ -165,6 +170,7 @@ create table if not exists public.claims (
   created_at       timestamptz not null default now(),
   unique (tenant_id, process_number)
 );
+alter table public.claims alter column process_number drop not null;
 create index if not exists claims_client_idx on public.claims (client_id);
 create index if not exists claims_check_idx  on public.claims (tenant_id, next_check_date) where next_check_date is not null;
 
@@ -360,8 +366,9 @@ begin
     end if;
     if new.role is distinct from old.role
        or new.tenant_id is distinct from old.tenant_id
-       or new.active is distinct from old.active then
-      raise exception 'Sem permissão para alterar papel, mediadora ou estado.';
+       or new.active is distinct from old.active
+       or new.commission_rate is distinct from old.commission_rate then
+      raise exception 'Sem permissão para alterar papel, mediadora, estado ou comissão.';
     end if;
   end if;
 
@@ -452,17 +459,17 @@ create policy timesheets_rw on public.timesheet_confirmations for all to authent
   using (public.can_access_client(client_id))
   with check (public.can_access_client(client_id));
 
--- sinistros: Direção e promotor do cliente veem/abrem/editam; só a Direção apaga.
+-- sinistros: só a Direção abre, edita e apaga; o promotor do cliente acompanha (só leitura).
 drop policy if exists claims_select on public.claims;
 create policy claims_select on public.claims for select to authenticated
   using (public.can_access_client(client_id));
 drop policy if exists claims_insert on public.claims;
 create policy claims_insert on public.claims for insert to authenticated
-  with check (public.can_access_client(client_id));
+  with check (public.is_admin() and public.can_access_client(client_id));
 drop policy if exists claims_update on public.claims;
 create policy claims_update on public.claims for update to authenticated
-  using (public.can_access_client(client_id))
-  with check (public.can_access_client(client_id));
+  using (public.is_admin() and public.can_access_client(client_id))
+  with check (public.is_admin() and public.can_access_client(client_id));
 drop policy if exists claims_admin_delete on public.claims;
 create policy claims_admin_delete on public.claims for delete to authenticated
   using (public.is_admin() and tenant_id = public.current_tenant_id());
@@ -615,7 +622,8 @@ begin
 
   insert into public.insurers (tenant_id, name)
   select v_tenant, s.name from (values ('Fidelidade'), ('Zurich'), ('Tranquilidade'), ('Allianz'),
-                                       ('Ageas'), ('Mapfre'), ('Prévoir')) as s(name);
+                                       ('Ageas'), ('Mapfre'), ('Prévoir'), ('Lusitania'),
+                                       ('Victoria'), ('MGEN')) as s(name);
 
   for m in select * from jsonb_array_elements(coalesce(v_row.plan->'members', '[]'::jsonb)) loop
     insert into public.pending_members (tenant_id, email, full_name, phone, role, created_by)
@@ -696,8 +704,12 @@ create table if not exists public.insurer_upload_rows (
   line           text,
   premium        numeric(12,2) not null default 0,
   policy_id      uuid references public.policies (id) on delete set null,
-  status         text not null check (status in ('coincide', 'nova'))
+  status         text not null
 );
+-- em_falta = apólice ativa da carteira que não veio na lista (seguimento no mês seguinte).
+alter table public.insurer_upload_rows drop constraint if exists insurer_upload_rows_status_check;
+alter table public.insurer_upload_rows add constraint insurer_upload_rows_status_check check (status in ('coincide', 'nova', 'em_falta'));
+alter table public.insurer_upload_rows add column if not exists commission numeric(12,2);
 -- Dados extra da lista (guardados na apólice/cliente ao validar).
 alter table public.insurer_upload_rows add column if not exists insured_object text;
 alter table public.insurer_upload_rows add column if not exists renewal_month  smallint check (renewal_month between 1 and 12);
@@ -777,7 +789,7 @@ begin
 
   insert into public.insurer_uploads (insurer_id, period, file_name, row_count, total_premium, previous_total, summary, validated_by)
   values (v_insurer, p_upload->>'period', p_upload->>'file_name',
-          jsonb_array_length(coalesce(p_rows, '[]'::jsonb)),
+          (select count(*) from jsonb_array_elements(coalesce(p_rows, '[]'::jsonb)) x where x->>'status' is distinct from 'em_falta'),
           coalesce((p_upload->>'total_premium')::numeric, 0),
           (p_upload->>'previous_total')::numeric,
           coalesce(p_upload->'summary', '{}'::jsonb), auth.uid())
@@ -814,7 +826,9 @@ begin
 
     elsif r->>'status' = 'nova' and v_create then
       v_lead     := (select id from public.leads where id = (r->>'lead_id')::uuid);
-      v_promoter := (select promoter_id from public.leads where id = v_lead);
+      -- Promotor indicado pela Direção no ecrã das apólices novas; senão o da lead.
+      v_promoter := coalesce((select id from public.profiles where id = (r->>'promoter_id')::uuid and role = 'promoter'),
+                             (select promoter_id from public.leads where id = v_lead));
       v_name     := coalesce(nullif(btrim(r->>'holder_name'), ''), (select name from public.leads where id = v_lead),
                              'Tomador da apólice ' || (r->>'policy_number'));
 
@@ -837,7 +851,8 @@ begin
         update public.clients
            set nif   = coalesce(nif, v_nif),
                phone = coalesce(phone, v_phone),
-               email = coalesce(email, v_email)
+               email = coalesce(email, v_email),
+               promoter_id = coalesce((select id from public.profiles where id = (r->>'promoter_id')::uuid and role = 'promoter'), promoter_id)
          where id = v_client;
       end if;
 
@@ -865,11 +880,11 @@ begin
     end if;
 
     insert into public.insurer_upload_rows (upload_id, policy_number, nif, holder_name, line, premium, policy_id, status,
-                                            insured_object, renewal_month, phone, email)
+                                            insured_object, renewal_month, phone, email, commission)
     values (v_id, r->>'policy_number', r->>'nif', r->>'holder_name', r->>'line',
             coalesce((r->>'premium')::numeric, 0),
             coalesce(v_policy, (r->>'policy_id')::uuid), r->>'status',
-            v_obj, v_renewal, v_phone, v_email);
+            v_obj, v_renewal, v_phone, v_email, nullif(r->>'commission', '')::numeric);
   end loop;
 
   update public.leads
@@ -891,6 +906,7 @@ select r.upload_id,
        sum(r.premium)::numeric(14,2) as total
   from public.insurer_upload_rows r
   left join public.policies p on p.id = r.policy_id
+ where r.status <> 'em_falta'
  group by r.upload_id, 2;
 revoke all on public.insurer_upload_lines from anon;
 grant select on public.insurer_upload_lines to authenticated;
