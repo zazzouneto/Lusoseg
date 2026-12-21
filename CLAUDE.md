@@ -175,6 +175,7 @@ src/
 ### Comissionistas sem acesso à app (patch `supabase/patches/2026-12-21_comissionistas.sql`)
 * `profiles.app_access = false`: tem carteira, % e comissões, mas não tem conta. O `id` já não é FK de `auth.users`; a coluna gerada `account_id` mantém essa obrigação para quem tem acesso. O `app_access` e o `id` não mudam depois de criados. Conta para o limite de promotores. Cria-se em Equipa → "Sem acesso à app".
 * `policies.promoter_id`: quem recebe a comissão da apólice quando não é o promotor do cliente (clientes partilhados com a Direção). Só a Direção o altera (trigger) e **não dá acesso** à apólice. Usar sempre `policyOwners` / `portfolios` (`lib/comissoes.ts`) para saber de quem é uma apólice, nunca só `clients.promoter_id`.
+* Relatórios de Comissão: o promotor indicado numa apólice nova de um cliente que já existe grava-se só em `policies.promoter_id`; o cliente não muda (exceto se não tiver promotor nem apólices). Patch: `supabase/patches/2026-12-21_apolices_novas_clientes_partilhados.sql`.
 * Visão geral → "Promotores e comissionistas": carteira, bruta e líquida de cada um, por mês ou nos últimos 12 meses, e evolução.
 
 ### Sinistros
@@ -217,7 +218,6 @@ src/
 
 ### Pendentes conhecidos (próximos passos)
 * Validar o fluxo de ativação/convites num projeto Supabase real.
-* Relatórios de Comissão: ao indicar o promotor de uma apólice nova de um cliente já existente, o cliente inteiro passa para ele; nos clientes partilhados devia gravar só `policies.promoter_id`.
 * Dar acesso à app a um comissionista já criado (passar a carteira para a conta nova).
 * Branding white-label (cores/logótipo) a partir da BD.
 * Edição/remoção de clientes e apólices; ligação lead → cliente ao confirmar.

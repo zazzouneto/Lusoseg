@@ -863,6 +863,8 @@ declare
   v_policy    uuid;
   v_lead      uuid;
   v_promoter  uuid;
+  v_given     uuid;     -- promotor indicado pela Direção na linha
+  v_current   uuid;     -- promotor do cliente
   v_nif       text;
   v_name      text;
   v_line      text;
@@ -921,7 +923,8 @@ begin
     elsif r->>'status' = 'nova' and v_create then
       v_lead     := (select id from public.leads where id = (r->>'lead_id')::uuid);
       -- Promotor indicado pela Direção no ecrã das apólices novas; senão o da lead.
-      v_promoter := coalesce((select id from public.profiles where id = (r->>'promoter_id')::uuid and role = 'promoter'),
+      v_given    := (select id from public.profiles where id = (r->>'promoter_id')::uuid and role = 'promoter');
+      v_promoter := coalesce(v_given,
                              (select promoter_id from public.leads where id = v_lead));
       v_name     := coalesce(nullif(btrim(r->>'holder_name'), ''), (select name from public.leads where id = v_lead),
                              'Tomador da apólice ' || (r->>'policy_number'));
@@ -945,15 +948,32 @@ begin
         update public.clients
            set nif   = coalesce(nif, v_nif),
                phone = coalesce(phone, v_phone),
-               email = coalesce(email, v_email),
-               promoter_id = coalesce((select id from public.profiles where id = (r->>'promoter_id')::uuid and role = 'promoter'), promoter_id)
+               email = coalesce(email, v_email)
          where id = v_client;
+        if v_client = any(v_created) then v_given := v_promoter; end if;
+
+        -- Um cliente que já existe continua com quem está: a apólice nova é que fica com o
+        -- promotor indicado. Só um cliente sem promotor e sem apólices passa para ele.
+        v_current := (select promoter_id from public.clients where id = v_client);
+        if v_given is not null and v_current is null
+           and not exists (select 1 from public.policies where client_id = v_client) then
+          update public.clients set promoter_id = v_given where id = v_client;
+        elsif r ? 'promoter_id' and v_given is null and v_current is not null and v_client = any(v_created) then
+          -- Cliente criado nesta lista e afinal partilhado com a Direção: fica com a Direção.
+          update public.policies set promoter_id = coalesce(promoter_id, v_current) where client_id = v_client;
+          update public.clients set promoter_id = null where id = v_client;
+        end if;
+      end if;
+      v_current := (select promoter_id from public.clients where id = v_client);
+      if v_current = v_given then
+        v_given := null;  -- já é o promotor do cliente: a apólice segue-o
       end if;
 
       -- Apólice: reativa a que já exista com o mesmo número nesta seguradora; senão cria.
       v_line := coalesce(nullif(btrim(r->>'line'), ''), 'Não indicado');
       update public.policies
          set client_id = v_client, active = true,
+             promoter_id = case when r ? 'promoter_id' then v_given else promoter_id end,
              line = coalesce(nullif(btrim(r->>'line'), ''), line),
              insured_object = coalesce(v_obj, insured_object),
              renewal_month = coalesce(v_renewal, renewal_month),
@@ -961,8 +981,8 @@ begin
        where tenant_id = public.current_tenant_id() and insurer_id = v_insurer and policy_number = r->>'policy_number'
       returning id into v_policy;
       if v_policy is null then
-        insert into public.policies (client_id, policy_number, insurer_id, line, insured_object, renewal_month, annual_premium)
-        values (v_client, r->>'policy_number', v_insurer, v_line, v_obj, coalesce(v_renewal, v_month),
+        insert into public.policies (client_id, promoter_id, policy_number, insurer_id, line, insured_object, renewal_month, annual_premium)
+        values (v_client, v_given, r->>'policy_number', v_insurer, v_line, v_obj, coalesce(v_renewal, v_month),
                 greatest(coalesce((r->>'premium')::numeric, 0), 0))
         returning id into v_policy;
       end if;

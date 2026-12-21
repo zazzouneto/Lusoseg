@@ -151,7 +151,9 @@ export function Batimento() {
   const commission = useMemo(() => listCommission(rows), [rows])
   const followUp = useMemo(() => (result && prevMissing ? stillMissing(prevMissing, rows.map((r) => r.policy_number)) : null), [result, prevMissing, rows])
   const promoters = profiles.filter((p) => p.role === 'promoter' && p.active)
-  const promoterFor = (f: NonNullable<typeof result>['fresh'][number]) => assign[f.row.policy_number] ?? f.client?.promoter_id ?? f.lead?.promoter_id ?? ''
+  // Uma apólice que volta a aparecer continua com quem recebia a comissão dela.
+  const returning = (n: string) => policies.find((p) => p.insurer_id === insurerId && p.policy_number === n)?.promoter_id
+  const promoterFor = (f: NonNullable<typeof result>['fresh'][number]) => assign[f.row.policy_number] ?? returning(f.row.policy_number) ?? f.client?.promoter_id ?? f.lead?.promoter_id ?? ''
   const unassigned = result ? result.fresh.filter((f) => !promoterFor(f)).length : 0
 
   function openValidation() {
@@ -605,14 +607,14 @@ export function Batimento() {
                       value={promoterFor(f)}
                       onChange={(e) => setAssign((a) => ({ ...a, [f.row.policy_number]: e.target.value }))}
                     >
-                      <option value="">— Sem promotor (Direção) —</option>
+                      {!f.client?.promoter_id && <option value="">— Sem promotor (Direção) —</option>}
                       {promoters.map((p) => <option key={p.id} value={p.id}>{p.full_name}</option>)}
                     </select>
                   </li>
                 ))}
               </ul>
               {unassigned > 0 && <p className="text-xs text-warn">{plural(unassigned, 'apólice fica', 'apólices ficam')} sem promotor (com a Direção).</p>}
-              <p className="text-xs text-graphite">O promotor fica responsável pelo cliente e passa a receber a comissão destas apólices.</p>
+              <p className="text-xs text-graphite">Num cliente que já existe, o promotor indicado fica só com a apólice nova e o cliente continua com quem está. Um cliente novo fica com o promotor indicado.</p>
             </div>
           )}
           <p className="text-sm">

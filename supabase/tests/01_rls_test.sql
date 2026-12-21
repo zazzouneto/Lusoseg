@@ -522,6 +522,46 @@ reset role; reset request.jwt.claim.sub;
 delete from auth.users where id = 'b0000000-0000-0000-0000-000000000002';
 do $$ begin assert not exists (select 1 from profiles where id = 'b0000000-0000-0000-0000-000000000002'); raise notice 'OK apagar a conta apaga o perfil'; end $$;
 
+-- ===================== Apólices novas em clientes que já existem =====================
+insert into profiles (id, tenant_id, role, full_name, app_access) select 'd0000000-0000-0000-0000-0000000000c9', id, 'promoter', 'Comissionista 2', false from tenants where slug = 'segurgal';
+set role authenticated;
+set request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000001';
+insert into clients (id, name, promoter_id) values
+  ('10000000-0000-0000-0000-0000000000d1', 'Da Direção', null),
+  ('10000000-0000-0000-0000-0000000000d2', 'Do P1', 'b0000000-0000-0000-0000-000000000001'),
+  ('10000000-0000-0000-0000-0000000000d3', 'Sem apólices', null);
+insert into policies (client_id, policy_number, line, renewal_month) values
+  ('10000000-0000-0000-0000-0000000000d1', 'PT-0', 'Auto', 1), ('10000000-0000-0000-0000-0000000000d2', 'PT-00', 'Auto', 1);
+insert into policies (client_id, insurer_id, policy_number, line, renewal_month, active, promoter_id)
+select '10000000-0000-0000-0000-0000000000d1', id, 'PT-6', 'Auto', 1, false, 'd0000000-0000-0000-0000-0000000000c9' from insurers where name = 'Fidelidade';
+select public.validate_insurer_upload(
+  jsonb_build_object('insurer_id', (select id from insurers where name = 'Fidelidade'), 'period', '2027-05', 'total_premium', 90),
+  (select jsonb_agg(jsonb_build_object('policy_number', n, 'premium', 10, 'status', 'nova', 'holder_name', h, 'client_id', c, 'promoter_id', p) order by n) from (values
+    ('PT-1', 'x', '10000000-0000-0000-0000-0000000000d1', 'd0000000-0000-0000-0000-0000000000c9'),
+    ('PT-2', 'x', '10000000-0000-0000-0000-0000000000d1', null),
+    ('PT-3', 'x', '10000000-0000-0000-0000-0000000000d2', 'd0000000-0000-0000-0000-0000000000c9'),
+    ('PT-4', 'x', '10000000-0000-0000-0000-0000000000d2', 'b0000000-0000-0000-0000-000000000001'),
+    ('PT-5', 'x', '10000000-0000-0000-0000-0000000000d3', 'd0000000-0000-0000-0000-0000000000c9'),
+    ('PT-7', 'Novo partilhado', null, 'd0000000-0000-0000-0000-0000000000c9'),
+    ('PT-8', 'Novo partilhado', null, null),
+    ('PT-9', 'Novo inteiro', null, 'd0000000-0000-0000-0000-0000000000c9')) as x(n, h, c, p))
+  || jsonb_build_array(jsonb_build_object('policy_number', 'PT-6', 'premium', 10, 'status', 'nova', 'client_id', '10000000-0000-0000-0000-0000000000d1')),
+  '[]'::jsonb, '{}'::uuid[]);
+do $$ declare com constant uuid := 'd0000000-0000-0000-0000-0000000000c9'; begin
+  assert (select promoter_id is null from clients where name = 'Da Direção'), 'cliente da Direção não muda';
+  assert (select promoter_id from policies where policy_number = 'PT-1') = com, 'só a apólice nova fica com o comissionista';
+  assert (select bool_and(promoter_id is null) from policies where policy_number in ('PT-0', 'PT-2')), 'as outras ficam com a Direção';
+  assert (select promoter_id from clients where name = 'Do P1') = 'b0000000-0000-0000-0000-000000000001', 'cliente de um promotor não muda';
+  assert (select promoter_id from policies where policy_number = 'PT-3') = com and (select promoter_id is null from policies where policy_number = 'PT-4'), 'apólice segue o cliente quando é o mesmo promotor';
+  assert (select promoter_id from clients where name = 'Sem apólices') = com, 'cliente livre e sem apólices passa para o promotor';
+  assert (select promoter_id = com and active from policies where policy_number = 'PT-6'), 'apólice que volta mantém o comissionista';
+  assert (select promoter_id is null from clients where name = 'Novo partilhado') and (select promoter_id from policies where policy_number = 'PT-7') = com
+     and (select promoter_id is null from policies where policy_number = 'PT-8'), 'cliente novo partilhado com a Direção';
+  assert (select promoter_id from clients where name = 'Novo inteiro') = com, 'cliente novo de um só promotor';
+  raise notice 'OK apólice nova não muda o promotor do cliente';
+end $$;
+reset role;
+
 -- ===================== Faturação mensal por ramo (vista) =====================
 set role authenticated;
 set request.jwt.claim.sub = 'a0000000-0000-0000-0000-000000000001';
