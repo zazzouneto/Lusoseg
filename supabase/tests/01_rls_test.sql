@@ -215,6 +215,70 @@ do $$ begin
   assert (select count(*) from insurer_upload_rows) = 1, 'linhas antigas apagadas';
   raise notice 'OK mesmo mês substitui a carga anterior';
 end $$;
+-- clientes e apólices novas: cria cliente (agrupado por NIF), apólice, liga a lead e completa a coincidente
+insert into leads (tenant_id, promoter_id, name, stage, proposal_number, nif)
+select tenant_id, 'b0000000-0000-0000-0000-000000000001', 'Lead nova empresa', 'fechado_aguardando', 'NV-2', '509999990' from clients where name = 'Cliente P1';
+select public.validate_insurer_upload(
+  jsonb_build_object('insurer_id', (select id from insurers where name='Fidelidade' and tenant_id = public.current_tenant_id()), 'period', '2027-03', 'file_name', 'fid3.csv', 'total_premium', 700),
+  jsonb_build_array(
+    jsonb_build_object('policy_number', 'AP-Cliente P1', 'premium', 120, 'status', 'coincide', 'insured_object', 'AA-00-BB', 'renewal_month', 5, 'phone', '912000000',
+                       'policy_id', (select id from policies where policy_number = 'AP-Cliente P1')),
+    jsonb_build_object('policy_number', 'NV-1', 'premium', 300, 'status', 'nova', 'holder_name', 'Nova Empresa, Lda', 'nif', 'PT509999990', 'line', 'Automóvel', 'insured_object', 'ZZ-11-ZZ', 'phone', '934000000',
+                       'lead_id', (select id from leads where name = 'Lead nova empresa')),
+    jsonb_build_object('policy_number', 'NV-2', 'premium', 200, 'status', 'nova', 'holder_name', 'Nova Empresa Lda', 'nif', '509999990', 'renewal_month', 7),
+    jsonb_build_object('policy_number', 'NV-3', 'premium', 80, 'status', 'nova', 'holder_name', 'Sem Nif', 'nif', '12'),
+    jsonb_build_object('policy_number', 'NV-4', 'premium', 0, 'status', 'nova', 'holder_name', 'sem nif'),
+    jsonb_build_object('policy_number', 'NV-5', 'premium', 100, 'status', 'nova', 'client_id', '10000000-0000-0000-0000-000000000002'),
+    jsonb_build_object('policy_number', 'NV-6', 'premium', 100, 'status', 'nova', 'holder_name', 'Intruso', 'client_id', '10000000-0000-0000-0000-000000000003')),
+  '[]'::jsonb, array(select id from leads where name = 'Lead nova empresa'));
+do $$ declare v_client uuid; begin
+  v_client := (select id from clients where nif = '509999990');
+  assert (select count(*) from clients where nif = '509999990') = 1, 'um só cliente por NIF';
+  assert (select name from clients where id = v_client) = 'Nova Empresa, Lda', 'nome do tomador';
+  assert (select promoter_id from clients where id = v_client) = 'b0000000-0000-0000-0000-000000000001', 'promotor da lead';
+  assert (select phone from clients where id = v_client) = '934000000', 'telemóvel';
+  assert (select phone from clients where name = 'Intruso') is null, 'sem contacto';
+  assert (select count(*) from policies where client_id = v_client) = 2, 'duas apólices novas no cliente';
+  assert (select insured_object from policies where policy_number = 'NV-1') = 'ZZ-11-ZZ', 'matrícula';
+  assert (select renewal_month from policies where policy_number = 'NV-1') = 3, 'mês da lista por omissão';
+  assert (select renewal_month from policies where policy_number = 'NV-2') = 7, 'mês de renovação da lista';
+  assert (select line from policies where policy_number = 'NV-2') = 'Não indicado', 'ramo por omissão';
+  assert (select annual_premium from policies where policy_number = 'NV-1') = 300, 'prémio';
+  assert (select client_id from leads where name = 'Lead nova empresa') = v_client, 'lead ligada ao cliente';
+  assert (select count(*) from clients where lower(name) = 'sem nif') = 1, 'sem NIF agrupa pelo nome';
+  assert (select nif from clients where name = 'Sem Nif') is null, 'NIF inválido fica vazio';
+  assert (select client_id from policies where policy_number = 'NV-5') = '10000000-0000-0000-0000-000000000002', 'cliente existente';
+  assert (select tenant_id from policies where policy_number = 'NV-6') = public.current_tenant_id(), 'apólice na própria mediadora';
+  assert (select client_id from policies where policy_number = 'NV-6') <> '10000000-0000-0000-0000-000000000003', 'não usa cliente de outra mediadora';
+  assert (select insured_object from policies where policy_number = 'AP-Cliente P1') = 'AA-00-BB', 'coincidente completada';
+  assert (select renewal_month from policies where policy_number = 'AP-Cliente P1') = 5, 'renovação atualizada';
+  assert (select phone from clients where id = '10000000-0000-0000-0000-000000000001') = '912000000', 'contacto completado';
+  assert (select count(*) from insurer_upload_rows where status = 'nova' and policy_id is null) = 0, 'linhas novas ligadas à apólice';
+  assert (select (summary->>'clientes_criados')::int from insurer_uploads where period = '2027-03') = 3, 'resumo clientes';
+  assert (select (summary->>'apolices_criadas')::int from insurer_uploads where period = '2027-03') = 6, 'resumo apólices';
+  raise notice 'OK batimento cria clientes e apólices novas';
+end $$;
+-- repetir a carga não duplica (as apólices já existem) e create_new=false não cria nada
+select public.validate_insurer_upload(
+  jsonb_build_object('insurer_id', (select id from insurers where name='Fidelidade' and tenant_id = public.current_tenant_id()), 'period', '2027-03', 'file_name', 'fid3.csv'),
+  jsonb_build_array(jsonb_build_object('policy_number', 'NV-1', 'premium', 310, 'status', 'nova', 'holder_name', 'Nova Empresa, Lda', 'nif', '509999990')), '[]'::jsonb, '{}'::uuid[]);
+select public.validate_insurer_upload(
+  jsonb_build_object('insurer_id', (select id from insurers where name='Fidelidade' and tenant_id = public.current_tenant_id()), 'period', '2027-04', 'create_new', false),
+  jsonb_build_array(jsonb_build_object('policy_number', 'NV-99', 'premium', 10, 'status', 'nova', 'holder_name', 'Não criar')), '[]'::jsonb, '{}'::uuid[]);
+do $$ begin
+  assert (select count(*) from policies where policy_number = 'NV-1') = 1 and (select annual_premium from policies where policy_number = 'NV-1') = 310, 'sem duplicar';
+  assert (select count(*) from clients where nif = '509999990') = 1, 'cliente não duplicado';
+  assert not exists (select 1 from clients where name = 'Não criar') and not exists (select 1 from policies where policy_number = 'NV-99'), 'create_new=false';
+  raise notice 'OK batimento repetido não duplica';
+end $$;
+-- o promotor da lead vê o cliente novo; outra mediadora não
+set request.jwt.claim.sub = 'b0000000-0000-0000-0000-000000000001';
+do $$ begin
+  assert (select count(*) from clients where nif = '509999990') = 1 and (select count(*) from policies where policy_number in ('NV-1','NV-2')) = 2;
+  raise notice 'OK promotor da lead vê o cliente criado pelo batimento';
+end $$;
+set request.jwt.claim.sub = 'd0000000-0000-0000-0000-000000000001';
+do $$ begin assert (select count(*) from clients where nif = '509999990') = 0; raise notice 'OK outra mediadora não vê'; end $$;
 -- promotor não vê nem valida
 set request.jwt.claim.sub = 'b0000000-0000-0000-0000-000000000001';
 do $$ begin

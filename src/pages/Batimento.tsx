@@ -1,6 +1,6 @@
 import { errMsg } from '@/lib/errors'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { AlertTriangle, ArrowRight, CheckCircle2, ChevronLeft, ChevronRight, Download, FileSpreadsheet, RefreshCw, Settings2, TrendingDown, TrendingUp, Upload } from 'lucide-react'
+import { AlertTriangle, ArrowRight, CheckCircle2, ChevronLeft, ChevronRight, Download, FileSpreadsheet, RefreshCw, Settings2, TrendingDown, TrendingUp, Upload, UserPlus } from 'lucide-react'
 import { useData, useLookups } from '@/data/store'
 import { Badge, Empty, Kpi, PageHeader, Panel } from '@/components/ui'
 import { Modal } from '@/components/Modal'
@@ -9,8 +9,8 @@ import { WhatsAppAction } from '@/components/WhatsAppButton'
 import { Money } from '@/lib/privacy'
 import { MONTHS, currentPeriod, formatDate } from '@/lib/format'
 import {
-  BAT_FIELDS, extractRows, findHeaderRow, guessMapping, previousYearPeriod, readSheetFile, reconcile,
-  type BatResult, type Sheet,
+  BAT_FIELDS, countNewRecords, extractRows, findHeaderRow, guessMapping, newClientName, previousYearPeriod, readSheetFile, reconcile,
+  type BatResult, type ListRow, type Sheet,
 } from '@/lib/batimento'
 import type { ColumnMap, InsurerUploadRow } from '@/lib/types'
 
@@ -50,6 +50,7 @@ export function Batimento() {
   const [threshold, setThreshold] = useState<Threshold>('0')
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [createNew, setCreateNew] = useState(true)
   const [dragging, setDragging] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
@@ -126,6 +127,8 @@ export function Batimento() {
   const increases = useMemo(() => (result ? result.matched.filter((m) => m.change !== null && m.change > Number(threshold) + (threshold === '0' ? 0.05 : 0)) : []), [result, threshold])
   const premiumUpdates = result ? result.matched.filter((m) => Math.abs(m.row.premium - m.policy.annual_premium) >= 0.01) : []
   const leadsToConfirm = result ? result.fresh.filter((f) => f.lead) : []
+  const toCreate = result ? countNewRecords(result.fresh) : { clients: 0, policies: 0 }
+  const willCreate = createNew && toCreate.policies > 0
 
   async function validate() {
     if (!result) return
@@ -143,15 +146,25 @@ export function Batimento() {
           nova: result.fresh.length,
           agravamentos: result.matched.filter((m) => (m.change ?? 0) > 0.05).length,
           leads_confirmadas: leadsToConfirm.length,
+          clientes_criados: createNew ? toCreate.clients : 0,
+          apolices_criadas: createNew ? toCreate.policies : 0,
         },
         rows: [
           ...result.matched.map((m) => ({ ...m.row, policy_id: m.policy.id, status: 'coincide' as const })),
-          ...result.fresh.map((f) => ({ ...f.row, policy_id: null, status: 'nova' as const })),
+          ...result.fresh.map((f) => ({
+            ...f.row, holder_name: f.client ? f.row.holder_name : newClientName(f),
+            policy_id: null, status: 'nova' as const, client_id: f.client?.id ?? null, lead_id: f.lead?.id ?? null,
+          })),
         ],
+        createNew,
         premiums: premiumUpdates.map((m) => ({ policy_id: m.policy.id, annual_premium: m.row.premium })),
         leadIds: leadsToConfirm.map((f) => f.lead!.id),
       })
-      toast(`Batimento de ${periodLabel(period)} validado.`)
+      toast(
+        willCreate
+          ? `Batimento de ${periodLabel(period)} validado: ${plural(toCreate.policies, 'apólice registada', 'apólices registadas')}${toCreate.clients ? ` e ${plural(toCreate.clients, 'cliente novo', 'clientes novos')}` : ''}.`
+          : `Batimento de ${periodLabel(period)} validado.`,
+      )
       setConfirming(false)
       reset()
     } catch (e) {
@@ -162,6 +175,7 @@ export function Batimento() {
   }
 
   const headers = file ? file.sheet[file.headerRow] : []
+  const previewFields = BAT_FIELDS.filter((f) => f.required || mapping[f.id])
   const delta = result && result.previousTotal ? ((result.total - result.previousTotal) / result.previousTotal) * 100 : null
   const base = import.meta.env.BASE_URL
 
@@ -261,15 +275,11 @@ export function Batimento() {
                 <div className="mt-4 overflow-x-auto rounded-2xl bg-soft-2 p-3 text-xs">
                   <p className="mb-2 font-semibold text-graphite">Pré-visualização</p>
                   <table className="w-full min-w-[480px]">
-                    <thead><tr className="text-left text-graphite">{BAT_FIELDS.map((f) => <th key={f.id} className="pb-1 pr-3 font-semibold">{f.label}</th>)}</tr></thead>
+                    <thead><tr className="text-left text-graphite">{previewFields.map((f) => <th key={f.id} className="pb-1 pr-3 font-semibold">{f.label}</th>)}</tr></thead>
                     <tbody>
                       {rows.slice(0, 3).map((r, i) => (
                         <tr key={i}>
-                          <td className="pr-3 font-mono">{r.policy_number}</td>
-                          <td className="pr-3"><Money v={r.premium} /></td>
-                          <td className="pr-3">{r.nif ?? '—'}</td>
-                          <td className="pr-3">{r.holder_name ?? '—'}</td>
-                          <td className="pr-3">{r.line ?? '—'}</td>
+                          {previewFields.map((f) => <td key={f.id} className={`pr-3 ${f.id === 'policy_number' ? 'font-mono' : ''}`}>{previewCell(r, f.id)}</td>)}
                         </tr>
                       ))}
                     </tbody>
@@ -394,14 +404,16 @@ export function Batimento() {
                   <Row
                     key={f.row.policy_number}
                     title={f.row.holder_name ?? f.client?.name ?? '—'}
-                    sub={<>{f.row.policy_number}{f.row.line ? ` · ${f.row.line}` : ''}{f.row.nif ? ` · NIF ${f.row.nif}` : ''}</>}
+                    sub={<>{f.row.policy_number}{f.row.line ? ` · ${f.row.line}` : ''}{f.row.insured_object ? ` · ${f.row.insured_object}` : ''}{f.row.nif ? ` · NIF ${f.row.nif}` : ''}</>}
                     right={
                       <div className="text-right">
                         <Money v={f.row.premium} className="text-sm font-bold" />
                         <p>
-                          {f.lead ? <Badge className="bg-emerald-50 text-ok"><CheckCircle2 className="mr-1 size-3" />Lead {f.lead.name} → Confirmado</Badge>
-                            : f.client ? <Badge className="bg-blue-50 text-accent">Cliente existente · registar apólice</Badge>
-                            : <Badge className="bg-amber-50 text-warn">Por registar</Badge>}
+                          {f.client ? <Badge className="bg-blue-50 text-accent">Cliente existente · {f.client.name}</Badge>
+                            : <Badge className="bg-amber-50 text-warn"><UserPlus className="mr-1 size-3" />Cliente novo</Badge>}
+                        </p>
+                        <p>
+                          {f.lead && <Badge className="bg-emerald-50 text-ok"><CheckCircle2 className="mr-1 size-3" />Lead {f.lead.name} → Confirmado</Badge>}
                         </p>
                       </div>
                     }
@@ -433,6 +445,18 @@ export function Batimento() {
           <Panel className="mt-4" title={<Step n={4}>Validar</Step>} hint="só a Direção">
             <ul className="space-y-1.5 text-sm">
               <li className="flex gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-ok" /><span>Atualizar <strong>{premiumUpdates.length}</strong> prémio(s) na carteira com os valores da lista</span></li>
+              {toCreate.policies > 0 && (
+                <li>
+                  <label className="flex cursor-pointer gap-2">
+                    <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[#232B54]" checked={createNew} onChange={(e) => setCreateNew(e.target.checked)} />
+                    <span>
+                      Registar <strong>{toCreate.policies}</strong> apólice(s) nova(s) na carteira
+                      {toCreate.clients > 0 && <> e criar <strong>{toCreate.clients}</strong> cliente(s) novo(s)</>}
+                      <span className="block text-xs text-graphite">Com NIF, ramo, objeto, renovação e contactos da lista. Clientes sem lead ficam sem promotor: atribua-o em Clientes.</span>
+                    </span>
+                  </label>
+                </li>
+              )}
               <li className="flex gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-ok" /><span>Passar <strong>{leadsToConfirm.length}</strong> lead(s) de "Fechado (Aguardando Lista)" a "Confirmado na Seguradora"</span></li>
               <li className="flex gap-2"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-ok" /><span>Guardar a lista como base para {periodLabel(shift(period, 12))}</span></li>
               {result.missing.length > 0 && <li className="flex gap-2 text-graphite"><AlertTriangle className="mt-0.5 size-4 shrink-0 text-warn" /><span>{result.missing.length === 1 ? 'A apólice em falta fica ativa' : `As ${result.missing.length} apólices em falta ficam ativas`}: confirme com o cliente antes de anular.</span></li>}
@@ -458,7 +482,7 @@ export function Batimento() {
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold">{insurerName(u.insurer_id)}</p>
                     <p className="truncate text-xs text-graphite">
-                      {u.row_count} apólices{u.summary.em_falta ? ` · ${u.summary.em_falta} em falta` : ''}{u.summary.agravamentos ? ` · ${u.summary.agravamentos} agravamentos` : ''}
+                      {u.row_count} apólices{u.summary.em_falta ? ` · ${u.summary.em_falta} em falta` : ''}{u.summary.agravamentos ? ` · ${u.summary.agravamentos} agravamentos` : ''}{u.summary.clientes_criados ? ` · ${plural(u.summary.clientes_criados, 'cliente novo', 'clientes novos')}` : ''}
                     </p>
                   </div>
                   <div className="text-right">
@@ -486,12 +510,23 @@ export function Batimento() {
         >
           <p className="text-sm">
             Vão ser atualizados <strong>{premiumUpdates.length}</strong> prémio(s) e confirmadas <strong>{leadsToConfirm.length}</strong> lead(s).
+            {willCreate && <> Ficam registadas <strong>{toCreate.policies}</strong> apólice(s) nova(s){toCreate.clients > 0 && <> e <strong>{toCreate.clients}</strong> cliente(s) novo(s)</>}.</>}
             {existing && ' A carga anterior deste mês é substituída.'} A operação fica registada com a sua conta.
           </p>
         </Modal>
       )}
     </>
   )
+}
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+function previewCell(r: ListRow, id: (typeof BAT_FIELDS)[number]['id']): ReactNode {
+  switch (id) {
+    case 'premium': return <Money v={r.premium} />
+    case 'renewal': return r.renewal_month ? MONTHS[r.renewal_month - 1] : '—'
+    default: return r[id] ?? '—'
+  }
 }
 
 function Step({ n, children }: { n: number; children: ReactNode }) {

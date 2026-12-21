@@ -3,7 +3,8 @@ import { isDemo, supabase } from '@/lib/supabase'
 import { CLAIM_CHECK_DAYS, type PendingMember, type Tenant, type Claim, type ClaimNote, type Client, type Insurer, type Lead, type Policy, type Profile, type TimesheetConfirmation, type TimesheetStatus, type ColumnMap, type InsurerColumnMap, type InsurerUpload, type InsurerUploadRow } from '@/lib/types'
 import { addDays, todayISO } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
-import { getMode, loadDb, saveDb } from './local'
+import { getMode, loadDb, saveDb, type LocalDb } from './local'
+import { validNif } from '@/lib/batimento'
 
 /**
  * Camada de dados única para a app.
@@ -35,9 +36,12 @@ export interface ValidateUploadInput {
   total_premium: number
   previous_total: number | null
   summary: InsurerUpload['summary']
-  rows: InsurerUploadRow[]
+  /** Linhas da lista. Nas 'nova': client_id = cliente já existente; lead_id = lead que a lista confirma. */
+  rows: (InsurerUploadRow & { client_id?: string | null; lead_id?: string | null })[]
   premiums: { policy_id: string; annual_premium: number }[]
   leadIds: string[]
+  /** Registar na carteira as apólices novas (e os clientes que ainda não existem). */
+  createNew: boolean
 }
 
 interface DataApi extends DataState {
@@ -357,28 +361,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       async validateUpload(input) {
         if (profile?.role !== 'admin') throw new Error('Apenas a Direção pode validar o batimento.')
         if (!sb) {
-          setDemoDb((db) => {
-            const old = db.uploads.find((u) => u.insurer_id === input.insurer_id && u.period === input.period)
-            const id = uid()
-            const uploadRows = { ...db.uploadRows, [id]: input.rows }
-            if (old) delete uploadRows[old.id]
-            const premiums = new Map(input.premiums.map((p) => [p.policy_id, p.annual_premium]))
-            const leadIds = new Set(input.leadIds)
-            return {
-              ...db,
-              uploads: [
-                {
-                  id, insurer_id: input.insurer_id, period: input.period, file_name: input.file_name, row_count: input.rows.length,
-                  total_premium: input.total_premium, previous_total: input.previous_total, summary: input.summary,
-                  validated_at: new Date().toISOString(), validated_by: profile.id,
-                },
-                ...db.uploads.filter((u) => u !== old),
-              ],
-              uploadRows,
-              policies: db.policies.map((p) => (premiums.has(p.id) ? { ...p, annual_premium: premiums.get(p.id)! } : p)),
-              leads: db.leads.map((l) => (leadIds.has(l.id) && l.stage === 'fechado_aguardando' ? { ...l, stage: 'confirmado' as const, follow_up_date: null } : l)),
-            }
-          })
+          setDemoDb((db) => applyUploadLocally(db, input, profile.id))
           return
         }
         ensureOk(
@@ -386,6 +369,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
             p_upload: {
               insurer_id: input.insurer_id, period: input.period, file_name: input.file_name,
               total_premium: input.total_premium, previous_total: input.previous_total, summary: input.summary,
+              create_new: input.createNew,
             },
             p_rows: input.rows,
             p_premiums: input.premiums,
@@ -411,6 +395,97 @@ export function DataProvider({ children }: { children: ReactNode }) {
   }, [state, load, profile, demoDb])
 
   return <DataContext.Provider value={api}>{children}</DataContext.Provider>
+}
+
+/**
+ * Modo demo: o mesmo que validate_insurer_upload (supabase/schema.sql) faz na base de dados.
+ * Prémios, dados das coincidentes, clientes e apólices novas, ligação e confirmação das leads.
+ */
+function applyUploadLocally(db: LocalDb, input: ValidateUploadInput, userId: string): LocalDb {
+  const old = db.uploads.find((u) => u.insurer_id === input.insurer_id && u.period === input.period)
+  const id = uid()
+  const month = Number(input.period.slice(5)) || new Date().getMonth() + 1
+  const premiums = new Map(input.premiums.map((p) => [p.policy_id, p.annual_premium]))
+  let clients = [...db.clients]
+  let policies = db.policies.map((p) => (premiums.has(p.id) ? { ...p, annual_premium: premiums.get(p.id)! } : p))
+  let leads = [...db.leads]
+  const created = new Set<string>()
+  let newPolicies = 0
+  const fill = (cid: string, r: { nif: string | null; phone: string | null; email: string | null }) => {
+    clients = clients.map((c) => (c.id === cid ? { ...c, nif: c.nif ?? r.nif, phone: c.phone ?? r.phone, email: c.email ?? r.email } : c))
+  }
+
+  const rows: InsurerUploadRow[] = input.rows.map(({ client_id, lead_id, ...row }) => {
+    const nif = validNif(row.nif)
+    const contact = { nif, phone: row.phone?.trim() || null, email: row.email?.includes('@') ? row.email.trim().toLowerCase() : null }
+    if (row.status === 'coincide' && row.policy_id) {
+      const pol = policies.find((p) => p.id === row.policy_id)
+      if (pol) {
+        policies = policies.map((p) => (p.id === pol.id ? { ...p, insured_object: row.insured_object || p.insured_object, renewal_month: row.renewal_month ?? p.renewal_month } : p))
+        fill(pol.client_id, contact)
+      }
+      return row
+    }
+    if (row.status !== 'nova' || !input.createNew) return row
+
+    const lead = lead_id ? leads.find((l) => l.id === lead_id) : undefined
+    const name = row.holder_name?.trim() || lead?.name || `Tomador da apólice ${row.policy_number}`
+    let client =
+      clients.find((c) => c.id === client_id) ??
+      (nif ? clients.find((c) => c.nif === nif) : clients.find((c) => created.has(c.id) && c.name.toLowerCase() === name.toLowerCase()))
+    if (!client) {
+      client = {
+        id: uid(), promoter_id: lead?.promoter_id ?? null, name, nif, phone: contact.phone ?? lead?.whatsapp ?? null, email: contact.email,
+        requires_timesheet: false, notes: `Criado pelo batimento da lista ${input.period}.`,
+      }
+      clients = [...clients, client]
+      created.add(client.id)
+    } else fill(client.id, contact)
+    const cid = client.id
+
+    const line = row.line?.trim() || 'Não indicado'
+    const premium = Math.max(row.premium, 0)
+    const same = policies.find((p) => p.insurer_id === input.insurer_id && p.policy_number === row.policy_number)
+    let policyId: string
+    if (same) {
+      policyId = same.id
+      policies = policies.map((p) =>
+        p.id === same.id
+          ? { ...p, client_id: cid, active: true, line, insured_object: row.insured_object || p.insured_object, renewal_month: row.renewal_month ?? p.renewal_month, annual_premium: premium }
+          : p,
+      )
+    } else {
+      policyId = uid()
+      policies = [
+        ...policies,
+        { id: policyId, client_id: cid, policy_number: row.policy_number, insurer_id: input.insurer_id, line, insured_object: row.insured_object || null, renewal_month: row.renewal_month ?? month, annual_premium: premium, active: true },
+      ]
+    }
+    newPolicies++
+    if (lead) leads = leads.map((l) => (l.id === lead.id ? { ...l, client_id: l.client_id ?? cid } : l))
+    return { ...row, policy_id: policyId }
+  })
+
+  const leadIds = new Set(input.leadIds)
+  leads = leads.map((l) => (leadIds.has(l.id) && l.stage === 'fechado_aguardando' ? { ...l, stage: 'confirmado' as const, follow_up_date: null } : l))
+  const uploadRows = { ...db.uploadRows, [id]: rows }
+  if (old) delete uploadRows[old.id]
+  return {
+    ...db,
+    uploads: [
+      {
+        id, insurer_id: input.insurer_id, period: input.period, file_name: input.file_name, row_count: rows.length,
+        total_premium: input.total_premium, previous_total: input.previous_total,
+        summary: { ...input.summary, clientes_criados: created.size, apolices_criadas: newPolicies },
+        validated_at: new Date().toISOString(), validated_by: userId,
+      },
+      ...db.uploads.filter((u) => u !== old),
+    ],
+    uploadRows,
+    clients,
+    policies,
+    leads,
+  }
 }
 
 export function useData() {

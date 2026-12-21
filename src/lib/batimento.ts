@@ -11,6 +11,10 @@ export const BAT_FIELDS: { id: BatField; label: string; required: boolean; hint:
   { id: 'nif', label: 'NIF / NIPC', required: false, hint: 'Usado se o nº de apólice não coincidir' },
   { id: 'holder_name', label: 'Tomador / Segurado', required: false, hint: 'Para identificar apólices novas' },
   { id: 'line', label: 'Ramo / Produto', required: false, hint: 'Ajuda no cruzamento por NIF' },
+  { id: 'insured_object', label: 'Objeto / Matrícula', required: false, hint: 'Guardado na apólice' },
+  { id: 'renewal', label: 'Vencimento / Renovação', required: false, hint: 'Data ou mês; guarda o mês de renovação' },
+  { id: 'phone', label: 'Telemóvel', required: false, hint: 'Contacto do cliente novo' },
+  { id: 'email', label: 'Email', required: false, hint: 'Contacto do cliente novo' },
 ]
 
 /** Sinónimos usados pelas seguradoras portuguesas nos títulos das colunas. */
@@ -20,6 +24,10 @@ const SYNONYMS: Record<BatField, string[]> = {
   nif: ['nif', 'nipc', 'contribuinte', 'n contribuinte', 'nif tomador', 'nif nipc', 'vat'],
   holder_name: ['tomador', 'nome', 'segurado', 'cliente', 'nome tomador', 'tomador do seguro', 'nome do cliente'],
   line: ['ramo', 'produto', 'modalidade', 'linha', 'ramo produto', 'tipo'],
+  insured_object: ['matricula', 'objeto', 'objecto', 'objeto seguro', 'objeto matricula', 'local de risco', 'risco seguro', 'viatura'],
+  renewal: ['vencimento', 'data vencimento', 'renovacao', 'data renovacao', 'mes vencimento', 'mes renovacao', 'data de vencimento', 'aniversario', 'data aniversario'],
+  phone: ['telemovel', 'telefone', 'tlm', 'contacto', 'contacto telefonico', 'n telemovel', 'phone', 'mobile'],
+  email: ['email', 'e mail', 'mail', 'correio eletronico', 'correio electronico'],
 }
 
 const norm = (s: string) =>
@@ -150,12 +158,50 @@ export interface ListRow {
   nif: string | null
   holder_name: string | null
   line: string | null
+  insured_object: string | null
+  renewal_month: number | null
+  phone: string | null
+  email: string | null
+}
+
+const MONTH_NAMES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
+
+/** "15/03/2027" | "2027-03-15" | "03" | "Março" | nº de série do Excel → 3. Sem leitura possível → null. */
+export function parseRenewalMonth(v: string): number | null {
+  const s = v.trim()
+  if (!s) return null
+  let m: RegExpMatchArray | null
+  if ((m = s.match(/^(\d{4})[-/.](\d{1,2})(?:[-/.]\d{1,2})?/))) return month(Number(m[2]))
+  if ((m = s.match(/^\d{1,2}[-/.](\d{1,2})[-/.]\d{2,4}/))) return month(Number(m[1]))
+  if ((m = s.match(/^(\d{1,2})[-/.]\d{4}$/))) return month(Number(m[1]))
+  if (/^\d+(\.0+)?$/.test(s)) {
+    const n = Number(s)
+    if (n >= 1 && n <= 12) return n
+    // Data guardada como número de série do Excel (dias desde 30/12/1899).
+    if (n > 20000 && n < 80000) return new Date(Date.UTC(1899, 11, 30) + n * 86400000).getUTCMonth() + 1
+    return null
+  }
+  const i = MONTH_NAMES.indexOf(norm(s).slice(0, 3))
+  return i >= 0 ? i + 1 : null
+
+  function month(n: number) {
+    return n >= 1 && n <= 12 ? n : null
+  }
+}
+
+/** NIF/NIPC aceite pela base de dados (9 dígitos) ou null. */
+export const validNif = (s: string | null | undefined) => {
+  const n = normNif(s)
+  return n.length === 9 ? n : null
 }
 
 export function extractRows(sheet: Sheet, headerRow: number, map: ColumnMap): ListRow[] {
   const headers = sheet[headerRow] ?? []
   const idx = (f: BatField) => (map[f] ? headers.indexOf(map[f]!) : -1)
-  const ix = { policy_number: idx('policy_number'), premium: idx('premium'), nif: idx('nif'), holder_name: idx('holder_name'), line: idx('line') }
+  const ix = {
+    policy_number: idx('policy_number'), premium: idx('premium'), nif: idx('nif'), holder_name: idx('holder_name'), line: idx('line'),
+    insured_object: idx('insured_object'), renewal: idx('renewal'), phone: idx('phone'), email: idx('email'),
+  }
   const val = (r: string[], i: number) => (i >= 0 ? (r[i] ?? '').trim() : '')
   return sheet
     .slice(headerRow + 1)
@@ -165,6 +211,10 @@ export function extractRows(sheet: Sheet, headerRow: number, map: ColumnMap): Li
       nif: val(r, ix.nif) || null,
       holder_name: val(r, ix.holder_name) || null,
       line: val(r, ix.line) || null,
+      insured_object: val(r, ix.insured_object) || null,
+      renewal_month: parseRenewalMonth(val(r, ix.renewal)),
+      phone: val(r, ix.phone) || null,
+      email: /@/.test(val(r, ix.email)) ? val(r, ix.email).toLowerCase() : null,
     }))
     .filter((r) => r.policy_number && !/^total/i.test(r.policy_number))
 }
@@ -188,6 +238,7 @@ export interface MatchedRow {
 
 export interface NewRow {
   row: ListRow
+  /** Cliente já existente na carteira (pelo NIF, pela lead ou pelo nome): só se regista a apólice. */
   client: Client | undefined
   lead: Lead | undefined
 }
@@ -223,6 +274,7 @@ export interface BatInput {
 export function reconcile({ rows, insurerId, policies, clients, leads, lastYear, lastYearTotal }: BatInput): BatResult {
   const clientById = new Map(clients.map((c) => [c.id, c]))
   const clientByNif = new Map(clients.filter((c) => c.nif).map((c) => [normNif(c.nif), c]))
+  const clientByName = new Map(clients.filter((c) => !c.nif).map((c) => [norm(c.name), c]))
   const book = policies.filter((p) => p.insurer_id === insurerId && p.active)
   const byNumber = new Map(book.map((p) => [normPolicy(p.policy_number), p]))
   const lastYearMap = new Map((lastYear ?? []).map((r) => [normPolicy(r.policy_number), r.premium]))
@@ -263,7 +315,12 @@ export function reconcile({ rows, insurerId, policies, clients, leads, lastYear,
       usedPolicies.add(p.id)
       matched.push(buildMatch(row, p, 'nif'))
     } else {
-      fresh.push({ row, client, lead: findLead(row) })
+      const lead = findLead(row)
+      const owner =
+        client ??
+        (lead?.client_id ? clientById.get(lead.client_id) : undefined) ??
+        (!validNif(row.nif) && row.holder_name ? clientByName.get(norm(row.holder_name)) : undefined)
+      fresh.push({ row, client: owner, lead })
     }
   }
 
@@ -308,6 +365,20 @@ export function reconcile({ rows, insurerId, policies, clients, leads, lastYear,
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100
+
+/**
+ * Clientes a criar ao validar: linhas novas sem cliente na carteira, agrupadas pelo NIF
+ * (ou pelo nome, sem NIF) — a mesma regra de validate_insurer_upload na base de dados.
+ */
+export const newClientKey = (f: NewRow) => validNif(f.row.nif) ?? `nome:${norm(f.row.holder_name ?? f.lead?.name ?? f.row.policy_number)}`
+
+export function countNewRecords(fresh: NewRow[]) {
+  const keys = new Set(fresh.filter((f) => !f.client).map(newClientKey))
+  return { clients: keys.size, policies: fresh.length }
+}
+
+/** Nome do cliente novo: tomador da lista, nome da lead ou, em último caso, o nº da apólice. */
+export const newClientName = (f: NewRow) => f.row.holder_name?.trim() || f.lead?.name || `Tomador da apólice ${f.row.policy_number}`
 
 /** Mesmo mês do ano anterior: "2027-01" → "2026-01". */
 export const previousYearPeriod = (period: string) => `${Number(period.slice(0, 4)) - 1}${period.slice(4)}`
