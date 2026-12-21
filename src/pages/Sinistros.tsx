@@ -1,7 +1,7 @@
 import { errMsg } from '@/lib/errors'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { BellRing, Clock, FileWarning, Plus, Send } from 'lucide-react'
+import { BellRing, Clock, FileWarning, Plus, Search, Send } from 'lucide-react'
 import { useData, useLookups } from '@/data/store'
 import { useAuth } from '@/lib/auth'
 import { formatDate, todayISO } from '@/lib/format'
@@ -377,18 +377,42 @@ function NewClaimModal({ onClose, onCreated }: { onClose: () => void; onCreated:
         </>
       }
     >
-      <Field label="Cliente (nome ou NIF)">
-        <input className="input mb-2" placeholder="Procurar por nome ou NIF" value={q} onChange={(e) => setQ(e.target.value)} />
-        <select className="input" value={f.client_id} onChange={(e) => setF({ ...f, client_id: e.target.value, policy_id: '' })}>
-          <option value="">Escolher…</option>
-          {found.map((c) => <option key={c.id} value={c.id}>{c.name}{c.nif ? ` · NIF ${c.nif}` : ''}</option>)}
-        </select>
-        {chosen && (
-          <span className="mt-1 block text-xs text-graphite">
-            {clientPolicies.length} {clientPolicies.length === 1 ? 'apólice' : 'apólices'} neste NIF · promotor: {promoterName(chosen.promoter_id)}
-          </span>
+      <div>
+        <span className="label">Cliente</span>
+        {chosen ? (
+          <div className="flex items-center gap-3 rounded-2xl border border-line bg-soft-2 px-3 py-2">
+            <Avatar name={chosen.name} size="size-9" />
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-semibold">{chosen.name}</p>
+              <p className="truncate text-xs text-graphite">
+                {chosen.nif ? `NIF ${chosen.nif} · ` : ''}{clientPolicies.length} {clientPolicies.length === 1 ? 'apólice' : 'apólices'} · promotor: {promoterName(chosen.promoter_id)}
+              </p>
+            </div>
+            <button type="button" className="text-sm font-semibold text-accent" onClick={() => { setF({ ...f, client_id: '', policy_id: '' }); setQ('') }}>Trocar</button>
+          </div>
+        ) : (
+          <>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-graphite" />
+              <input className="input pl-9" autoFocus placeholder="Escreva o nome ou o NIF do cliente" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Procurar cliente" />
+            </div>
+            <ul className="mt-2 max-h-52 divide-y divide-line overflow-y-auto rounded-2xl border border-line">
+              {found.slice(0, 50).map((c) => (
+                <li key={c.id}>
+                  <button type="button" className="flex w-full items-center gap-3 px-3 py-2 text-left hover:bg-soft-2" onClick={() => setF({ ...f, client_id: c.id, policy_id: '' })}>
+                    <Avatar name={c.name} size="size-8" />
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-sm font-semibold">{c.name}</span>
+                      <span className="block truncate text-xs text-graphite">{c.nif ? `NIF ${c.nif}` : 'sem NIF'} · {promoterName(c.promoter_id)}</span>
+                    </span>
+                  </button>
+                </li>
+              ))}
+              {found.length === 0 && <li className="px-3 py-3 text-sm text-graphite">Nenhum cliente com esse nome ou NIF.</li>}
+            </ul>
+          </>
         )}
-      </Field>
+      </div>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Apólice">
           <select
