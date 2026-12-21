@@ -8,7 +8,7 @@ import { whatsappLink } from '@/lib/format'
 import { Modal } from '@/components/Modal'
 import { Money } from '@/lib/privacy'
 import { Avatar, Badge, Empty, Field, PageHeader, Panel, ProgressBar } from '@/components/ui'
-import { rateOf } from '@/lib/comissoes'
+import { portfolios, rateOf } from '@/lib/comissoes'
 import { COMMISSION_DEDUCTION } from '@/lib/types'
 import { useToast } from '@/components/Toast'
 
@@ -30,11 +30,8 @@ export function Equipa() {
   const used = active + pendingPromoters
   const limit = tenant?.max_promoters ?? 30
 
-  const volumeOf = (id: string) => {
-    const ids = new Set(clients.filter((c) => c.promoter_id === id).map((c) => c.id))
-    return policies.filter((p) => ids.has(p.client_id) && p.active).reduce((s, p) => s + p.annual_premium, 0)
-  }
-  const rows = promoters.map((p) => ({ p, volume: volumeOf(p.id) }))
+  const book = portfolios(policies, clients)
+  const rows = promoters.map((p) => ({ p, volume: book.get(p.id)?.premium ?? 0 }))
   const max = Math.max(1, ...rows.map((r) => r.volume))
 
   return (
@@ -100,7 +97,7 @@ export function Equipa() {
                   {p.app_access === false && <Badge className="bg-soft-2 text-graphite">Sem acesso à app</Badge>}
                 </p>
                 <p className="flex flex-wrap items-center gap-x-2 text-xs text-graphite">
-                  {clients.filter((c) => c.promoter_id === p.id).length} clientes · {leads.filter((l) => l.promoter_id === p.id).length} leads ·
+                  {book.get(p.id)?.clients ?? 0} clientes · {leads.filter((l) => l.promoter_id === p.id).length} leads ·
                   <label className="inline-flex items-center gap-1">
                     comissão
                     <select

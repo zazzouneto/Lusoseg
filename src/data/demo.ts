@@ -10,7 +10,7 @@ export const demoProfiles: Profile[] = [
   { id: 'u-ana', tenant_id: 't1', role: 'promoter', full_name: 'Ana Ribeiro', phone: '912000001', active: true, commission_rate: 0.5 },
   { id: 'u-joao', tenant_id: 't1', role: 'promoter', full_name: 'João Matos', phone: '912000002', active: true, commission_rate: 0.4 },
   { id: 'u-rita', tenant_id: 't1', role: 'promoter', full_name: 'Rita Lopes', phone: '912000003', active: true, commission_rate: 0.5 },
-  // Promotor sem acesso à app: só entra nas comissões.
+  // Comissionista sem acesso à app: tem carteira e comissões (e a apólice VI-77001 num cliente da Ana).
   { id: 'u-carlos', tenant_id: 't1', role: 'promoter', full_name: 'Carlos Neves', phone: '912000004', active: true, commission_rate: 0.5, app_access: false },
 ]
 
@@ -57,7 +57,7 @@ export const demoPolicies: Policy[] = [
   { id: 'p12', client_id: 'c7', policy_number: 'AT-31313', insurer_id: 'i1', line: 'Acidentes de Trabalho', insured_object: null, renewal_month: 11, annual_premium: 1650, active: true },
   { id: 'p13', client_id: 'c8', policy_number: 'LS-400812', insurer_id: 'i8', line: 'Multirriscos Empresa', insured_object: 'Zona Industrial de Mangualde', renewal_month: 5, annual_premium: 1320, active: true },
   { id: 'p14', client_id: 'c8', policy_number: 'LS-400813', insurer_id: 'i8', line: 'Acidentes de Trabalho', insured_object: null, renewal_month: 5, annual_premium: 2150, active: true },
-  { id: 'p15', client_id: 'c2', policy_number: 'VI-77001', insurer_id: 'i9', line: 'Vida', insured_object: null, renewal_month: 10, annual_premium: 310, active: true },
+  { id: 'p15', client_id: 'c2', policy_number: 'VI-77001', insurer_id: 'i9', line: 'Vida', insured_object: null, renewal_month: 10, annual_premium: 310, active: true, promoter_id: 'u-carlos' },
   { id: 'p16', client_id: 'c4', policy_number: 'MG-12003', insurer_id: 'i10', line: 'Saúde', insured_object: null, renewal_month: 3, annual_premium: 540, active: true },
 ]
 

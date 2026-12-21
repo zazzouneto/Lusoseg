@@ -69,7 +69,7 @@ psql -d lusotest -f supabase/schema.sql
 psql -d lusotest -f supabase/tests/01_rls_test.sql        # deve terminar só com NOTICE "OK ..."
 ```
 
-Cobre: códigos de ativação (uso único, invisíveis, só a Impact Force gera), convites (email certo, limite do plano, promotor não convida), isolamento entre promotores e entre mediadoras, sinistros (aviso de 3 dias, notas só da Direção), `promoter_id` forçado, apólices em clientes alheios, auto-promoção a admin, limite de promotores, carimbo da folha de ponto, etapas finais das leads e promotor desativado.
+Cobre: códigos de ativação (uso único, invisíveis, só a Impact Force gera), convites (email certo, limite do plano, promotor não convida), isolamento entre promotores e entre mediadoras, sinistros (aviso de 3 dias, notas só da Direção), `promoter_id` forçado, apólices em clientes alheios, auto-promoção a admin, limite de promotores, comissionistas sem conta, carimbo da folha de ponto, etapas finais das leads e promotor desativado.
 
 ## Deploy
 

@@ -4,7 +4,7 @@ import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContai
 import { useData, useLookups } from '@/data/store'
 import { MONTHS, formatEUR } from '@/lib/format'
 import { Money } from '@/lib/privacy'
-import { commissionsByPeriod, rateOf } from '@/lib/comissoes'
+import { commissionsByPeriod, policyOwners, portfolios, rateOf } from '@/lib/comissoes'
 import { COMMISSION_DEDUCTION, type CommissionLine } from '@/lib/types'
 import { Avatar, Badge, Empty, Panel, Segmented } from '@/components/ui'
 
@@ -14,9 +14,17 @@ const pct = (v: number) => `${v > 0 ? '+' : ''}${v.toFixed(1).replace('.', ',')}
 
 type Metric = 'gross' | 'net'
 
+/** Opção do seletor de mês que soma os 12 meses até ao último relatório. */
+const LAST_12 = '12m'
+/** Primeiro mês (YYYY-MM) dos 12 que acabam em `p`. */
+const yearStart = (p: string) => {
+  const [y, m] = p.split('-').map(Number)
+  return m === 12 ? `${y}-01` : `${y - 1}-${String(m + 1).padStart(2, '0')}`
+}
+
 /**
- * Visão geral (Direção): comissão mensal de cada promotor, a partir dos Relatórios de Comissão
- * validados. Bruta = parte do promotor (50%, ou a % definida na Equipa); líquida = bruta − 2%.
+ * Visão geral (Direção): carteira e comissão de cada promotor e comissionista (com ou sem acesso
+ * à app), por mês ou nos últimos 12 meses, a partir dos Relatórios de Comissão validados. Bruta = parte do promotor (50%, ou a % definida na Equipa); líquida = bruta − 2%.
  */
 export function ComissoesPromotores() {
   const { uploads, policies, clients, profiles, getCommissionLines } = useData()
@@ -40,27 +48,33 @@ export function ComissoesPromotores() {
 
   const byPeriod = useMemo(() => commissionsByPeriod(lines ?? [], uploads, policies, clients, profiles), [lines, uploads, policies, clients, profiles])
   const periods = useMemo(() => [...byPeriod.keys()].sort().reverse(), [byPeriod])
+  const year = periodSel === LAST_12
   const period = periodSel && byPeriod.has(periodSel) ? periodSel : periods[0]
-  const prevPeriod = period ? periods[periods.indexOf(period) + 1] : undefined
+  const prevPeriod = period && !year ? periods[periods.indexOf(period) + 1] : undefined
+  const book = useMemo(() => portfolios(policies, clients), [policies, clients])
 
   const promoterIds = useMemo(() => {
-    const ids = new Set<string>()
+    // Todos os ativos, mesmo sem comissão no período, e quem já saiu mas teve comissões.
+    const ids = new Set(profiles.filter((p) => p.role === 'promoter' && p.active).map((p) => p.id))
     for (const m of byPeriod.values()) for (const id of m.keys()) ids.add(id)
     return [...ids].sort((a, b) => promoterName(a).localeCompare(promoterName(b)))
-  }, [byPeriod, promoterName])
+  }, [byPeriod, profiles, promoterName])
 
   const rows = useMemo(() => {
     if (!period) return []
-    const cur = byPeriod.get(period)!
+    const shown = year ? periods.filter((p) => p <= periods[0] && p >= yearStart(periods[0])) : [period]
     const prev = prevPeriod ? byPeriod.get(prevPeriod) : undefined
     return promoterIds
       .map((id) => {
-        const c = cur.get(id) ?? { promoterId: id, generated: 0, gross: 0, net: 0 }
+        const c = shown.reduce((s, m) => {
+          const x = byPeriod.get(m)?.get(id)
+          return x ? { ...s, generated: s.generated + x.generated, gross: s.gross + x.gross, net: s.net + x.net } : s
+        }, { promoterId: id, generated: 0, gross: 0, net: 0 })
         const p = prev?.get(id)
-        return { ...c, profile: profiles.find((x) => x.id === id), delta: p && p.net ? ((c.net - p.net) / p.net) * 100 : null }
+        return { ...c, book: book.get(id) ?? { clients: 0, policies: 0, premium: 0 }, profile: profiles.find((x) => x.id === id), delta: p && p.net > 0 ? ((c.net - p.net) / p.net) * 100 : null }
       })
-      .sort((a, b) => b.net - a.net)
-  }, [byPeriod, period, prevPeriod, promoterIds, profiles])
+      .sort((a, b) => b.net - a.net || b.book.premium - a.book.premium)
+  }, [byPeriod, book, period, periods, prevPeriod, promoterIds, profiles, year])
 
   const evolution = useMemo(() => {
     const last = [...periods].slice(0, 12).reverse()
@@ -75,7 +89,7 @@ export function ComissoesPromotores() {
 
   return (
     <Panel
-      title="Comissões dos promotores"
+      title="Promotores e comissionistas"
       hint={`bruta = % do promotor · líquida = bruta − ${Math.round(COMMISSION_DEDUCTION * 100)}%`}
       className="lg:col-span-2"
     >
@@ -88,7 +102,8 @@ export function ComissoesPromotores() {
       ) : (
         <>
           <div className="mb-3 flex flex-wrap items-center gap-2">
-            <select className="pill-select" value={period} onChange={(e) => setPeriodSel(e.target.value)} aria-label="Mês">
+            <select className="pill-select" value={year ? LAST_12 : period} onChange={(e) => setPeriodSel(e.target.value)} aria-label="Período">
+              <option value={LAST_12}>Últimos 12 meses</option>
               {periods.map((p) => <option key={p} value={p}>{label(p)}</option>)}
             </select>
             <div className="ml-auto flex flex-wrap gap-x-5 gap-y-1 text-right">
@@ -99,15 +114,16 @@ export function ComissoesPromotores() {
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[520px] text-sm">
+            <table className="w-full min-w-[640px] text-sm">
               <thead className="text-left text-xs uppercase text-graphite">
                 <tr>
                   <th className="py-2 pr-3">Promotor</th>
+                  <th className="pr-3 text-right">Prémio anual</th>
                   <th className="pr-3 text-right">%</th>
                   <th className="pr-3 text-right">Gerada</th>
                   <th className="pr-3 text-right">Bruta</th>
                   <th className="pr-3 text-right">Líquida</th>
-                  <th className="text-right">vs. {prevPeriod ? label(prevPeriod) : 'mês ant.'}</th>
+                  {!year && <th className="text-right">vs. {prevPeriod ? label(prevPeriod) : 'mês ant.'}</th>}
                 </tr>
               </thead>
               <tbody>
@@ -116,15 +132,23 @@ export function ComissoesPromotores() {
                     <td className="py-2 pr-3">
                       <span className="flex items-center gap-2">
                         <Avatar name={promoterName(r.promoterId)} size="size-8" />
-                        <span className="truncate font-semibold">{promoterName(r.promoterId)}</span>
-                        {r.profile?.app_access === false && <Badge className="bg-soft-2 text-graphite">sem app</Badge>}
+                        <span className="min-w-0">
+                          <span className="flex items-center gap-2">
+                            <span className="truncate font-semibold">{promoterName(r.promoterId)}</span>
+                            {r.profile?.app_access === false && <Badge className="shrink-0 bg-soft-2 text-graphite">sem app</Badge>}
+                          </span>
+                          <span className="block text-xs text-graphite">
+                            {r.book.clients} {r.book.clients === 1 ? 'cliente' : 'clientes'} · {r.book.policies} {r.book.policies === 1 ? 'apólice ativa' : 'apólices ativas'}
+                          </span>
+                        </span>
                       </span>
                     </td>
+                    <td className="pr-3 text-right"><Money v={r.book.premium} /></td>
                     <td className="pr-3 text-right">{Math.round(rateOf(r.profile) * 100)}%</td>
                     <td className="pr-3 text-right text-graphite"><Money v={r.generated} /></td>
                     <td className="pr-3 text-right"><Money v={r.gross} /></td>
                     <td className="pr-3 text-right font-bold text-navy"><Money v={r.net} /></td>
-                    <td className={`text-right text-xs font-semibold ${r.delta === null ? 'text-graphite' : r.delta < 0 ? 'text-danger' : 'text-ok'}`}>{r.delta === null ? '—' : pct(r.delta)}</td>
+                    {!year && <td className={`text-right text-xs font-semibold ${r.delta === null ? 'text-graphite' : r.delta < 0 ? 'text-danger' : 'text-ok'}`}>{r.delta === null ? '—' : pct(r.delta)}</td>}
                   </tr>
                 ))}
               </tbody>
@@ -179,14 +203,14 @@ export function VolumeCarteira() {
   const [insurer, setInsurer] = useState('')
 
   const chart = useMemo(() => {
-    const owner = new Map(clients.map((c) => [c.id, c.promoter_id]))
+    const owner = policyOwners(policies, clients)
     const active = policies.filter((p) => p.active && (!insurer || p.insurer_id === insurer))
     const keyOf = (pid: string | null | undefined) => (pid ? promoterName(pid) : 'Direção')
-    const series = [...new Set(active.map((p) => keyOf(owner.get(p.client_id))))].sort()
+    const series = [...new Set(active.map((p) => keyOf(owner.get(p.id))))].sort()
     const data = BUCKETS[grain].map((b) => {
       const row: Record<string, string | number> = { periodo: b.label }
       for (const p of active.filter((x) => b.months.includes(x.renewal_month))) {
-        const k = keyOf(owner.get(p.client_id))
+        const k = keyOf(owner.get(p.id))
         row[k] = Math.round(((row[k] as number) ?? 0) + p.annual_premium)
       }
       return row

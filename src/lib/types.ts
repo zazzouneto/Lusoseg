@@ -21,7 +21,7 @@ export interface Profile {
   active: boolean
   /** Parte do promotor na comissão da apólice (0.5 = 50%). */
   commission_rate?: number | null
-  /** false = promotor só para comissões, sem conta na app (demo). */
+  /** false = comissionista: tem carteira e comissões, mas não tem conta na app. */
   app_access?: boolean
 }
 
@@ -53,6 +53,8 @@ export interface Policy {
   renewal_month: number
   annual_premium: number
   active: boolean
+  /** Quem recebe a comissão desta apólice, quando não é o promotor do cliente (clientes partilhados). */
+  promoter_id?: string | null
 }
 
 export interface Lead {

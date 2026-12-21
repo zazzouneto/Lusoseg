@@ -2,6 +2,7 @@ import { errMsg } from '@/lib/errors'
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ChevronDown, Plus, Search } from 'lucide-react'
+import { policyOwners } from '@/lib/comissoes'
 import { useData, useLookups } from '@/data/store'
 import { useAuth } from '@/lib/auth'
 import { MONTHS, normalize, todayISO } from '@/lib/format'
@@ -16,6 +17,7 @@ export function Clientes() {
   const { profile } = useAuth()
   const { clients, policies, profiles, insurers, saveClient, savePolicy } = useData()
   const { promoterName, insurerName } = useLookups()
+  const owners = useMemo(() => policyOwners(policies, clients), [policies, clients])
   const toast = useToast()
   const isAdmin = profile?.role === 'admin'
 
@@ -42,8 +44,10 @@ export function Clientes() {
     const text = normalize(q.trim())
     const out: { client: Client; matched: typeof policies; volume: number }[] = []
     for (const c of clients) {
-      if (promoter && c.promoter_id !== promoter) continue
-      const own = policies.filter((p) => p.client_id === c.id && p.active)
+      const all = policies.filter((p) => p.client_id === c.id)
+      // Por promotor: os clientes dele e, nos partilhados, só as apólices dele.
+      if (promoter && c.promoter_id !== promoter && !all.some((p) => owners.get(p.id) === promoter)) continue
+      const own = all.filter((p) => p.active && (!promoter || owners.get(p.id) === promoter))
       const filtered = own.filter(
         (p) => (!insurer || p.insurer_id === insurer) && (!month || p.renewal_month === Number(month)),
       )
@@ -61,7 +65,7 @@ export function Clientes() {
       out.push({ client: c, matched: filtered, volume: filtered.reduce((s, p) => s + p.annual_premium, 0) })
     }
     return out
-  }, [clients, policies, q, promoter, insurer, month])
+  }, [clients, policies, owners, q, promoter, insurer, month])
 
   const chip = 'pill-select shrink-0 py-1.5 pr-8 text-sm'
   const chipOn = 'border-navy bg-navy text-white'
@@ -154,6 +158,7 @@ export function Clientes() {
                         <p className="mt-1 flex flex-wrap gap-x-3 text-xs text-graphite">
                           {p.insured_object && <span>🚗 {p.insured_object}</span>}
                           <span>Renova em {MONTHS[p.renewal_month - 1].toLowerCase()}</span>
+                          {isAdmin && p.promoter_id && <span>Comissão: {promoterName(p.promoter_id)}</span>}
                         </p>
                       </li>
                     ))}
@@ -170,7 +175,10 @@ export function Clientes() {
                       <tbody>
                         {matched.map((p) => (
                           <tr key={p.id} className="border-t border-line">
-                            <td className="py-2 pr-4 font-medium">{p.policy_number}</td>
+                            <td className="py-2 pr-4 font-medium">
+                              {p.policy_number}
+                              {isAdmin && p.promoter_id && <span className="block text-xs font-normal text-graphite">Comissão: {promoterName(p.promoter_id)}</span>}
+                            </td>
                             <td className="pr-4">{insurerName(p.insurer_id)}</td>
                             <td className="pr-4">{p.line}</td>
                             <td className="pr-4">{p.insured_object ?? '—'}</td>
