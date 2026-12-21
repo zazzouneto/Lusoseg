@@ -4,11 +4,12 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import { Check } from 'lucide-react'
 import { useData, useLookups } from '@/data/store'
 import { useAuth } from '@/lib/auth'
-import { MONTHS, currentPeriod, formatEUR, todayISO } from '@/lib/format'
+import { MONTHS, currentPeriod, todayISO } from '@/lib/format'
 import { Money } from '@/lib/privacy'
 import { bucketReminders } from '@/lib/reminders'
 import { feriasAlerts } from '@/lib/ferias'
 import { LEAD_STAGES } from '@/lib/types'
+import { SliceTip, sliceTooltip } from '@/components/ChartTooltip'
 import { Avatar, DateChip, Empty, Kpi, Panel, ProgressBar } from '@/components/ui'
 import { useToast } from '@/components/Toast'
 import { WhatsAppAction } from '@/components/WhatsAppButton'
@@ -209,13 +210,13 @@ export function Dashboard() {
           {byInsurer.data.length === 0 ? (
             <Empty>O gráfico aparece quando houver apólices. <Link to="/clientes?novo=1" className="font-semibold text-accent">Criar o primeiro cliente</Link></Empty>
           ) : (
-          <div className="money h-72">
+          <div className="money grafico-fatias h-72">
             <ResponsiveContainer>
               <BarChart data={byInsurer.data}>
                 <CartesianGrid vertical={false} stroke="#EEF2FA" />
                 <XAxis dataKey="seguradora" tick={{ fontSize: 12, fill: '#525C6E' }} axisLine={false} tickLine={false} />
                 <YAxis tickFormatter={(v: number) => `${Math.round(v / 1000)}k`} tick={{ fontSize: 12, fill: '#525C6E' }} width={36} axisLine={false} tickLine={false} />
-                <Tooltip formatter={(v) => formatEUR(Number(v))} cursor={{ fill: '#EEF2FA' }} />
+                <Tooltip {...sliceTooltip} content={<SliceTip labelKey="seguradora" stack={byInsurer.lines} />} />
                 <Legend wrapperStyle={{ fontSize: 12 }} iconType="circle" iconSize={9} />
                 {byInsurer.lines.map((line, i) => (
                   <Bar key={line} dataKey={line} stackId="a" fill={SERIES[i % SERIES.length]} radius={i === byInsurer.lines.length - 1 ? [6, 6, 0, 0] : 0} />

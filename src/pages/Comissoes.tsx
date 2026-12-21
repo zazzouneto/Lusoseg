@@ -2,10 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { useData, useLookups } from '@/data/store'
-import { MONTHS, formatEUR } from '@/lib/format'
+import { MONTHS } from '@/lib/format'
 import { Money } from '@/lib/privacy'
 import { commissionsByPeriod, policyOwners, portfolios, rateOf } from '@/lib/comissoes'
 import { COMMISSION_DEDUCTION, type CommissionLine } from '@/lib/types'
+import { NearestDot, NearestLineTip, SliceTip, sliceTooltip } from '@/components/ChartTooltip'
 import { Avatar, Badge, Empty, Panel, Segmented } from '@/components/ui'
 
 const SERIES = ['#232B54', '#3B5199', '#059669', '#D97706', '#7C3AED', '#0EA5E9', '#525C6E', '#DC2626', '#6F84C4', '#94A3B8']
@@ -85,6 +86,7 @@ export function ComissoesPromotores() {
     })
   }, [periods, promoterIds, byPeriod, metric, promoterName])
 
+  const lineSeries = promoterIds.map((id, i) => ({ key: promoterName(id), color: SERIES[i % SERIES.length] }))
   const totals = rows.reduce((s, r) => ({ generated: s.generated + r.generated, gross: s.gross + r.gross, net: s.net + r.net }), { generated: 0, gross: 0, net: 0 })
 
   return (
@@ -165,10 +167,10 @@ export function ComissoesPromotores() {
                 <CartesianGrid vertical={false} stroke="#EEF2FA" />
                 <XAxis dataKey="mes" tick={{ fontSize: 12, fill: '#525C6E' }} axisLine={false} tickLine={false} />
                 <YAxis tickFormatter={(v: number) => `${Math.round(v)}`} tick={{ fontSize: 12, fill: '#525C6E' }} width={40} axisLine={false} tickLine={false} />
-                <Tooltip formatter={(v) => formatEUR(Number(v))} />
+                <Tooltip isAnimationActive={false} cursor={<NearestDot series={lineSeries} />} content={<NearestLineTip series={lineSeries} />} />
                 <Legend wrapperStyle={{ fontSize: 12 }} iconType="circle" iconSize={9} />
                 {promoterIds.map((id, i) => (
-                  <Line key={id} type="monotone" dataKey={promoterName(id)} stroke={SERIES[i % SERIES.length]} strokeWidth={2} dot={false} />
+                  <Line key={id} type="monotone" dataKey={promoterName(id)} stroke={SERIES[i % SERIES.length]} strokeWidth={2} dot={false} activeDot={false} />
                 ))}
               </LineChart>
             </ResponsiveContainer>
@@ -236,13 +238,13 @@ export function VolumeCarteira() {
         <Empty>Sem apólices ativas {insurer ? 'nesta seguradora' : 'na carteira'}.</Empty>
       ) : (
         <>
-          <div className="money h-64">
+          <div className="money grafico-fatias h-64">
             <ResponsiveContainer>
               <BarChart data={chart.data}>
                 <CartesianGrid vertical={false} stroke="#EEF2FA" />
                 <XAxis dataKey="periodo" tick={{ fontSize: 12, fill: '#525C6E' }} axisLine={false} tickLine={false} />
                 <YAxis tickFormatter={(v: number) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v))} tick={{ fontSize: 12, fill: '#525C6E' }} width={40} axisLine={false} tickLine={false} />
-                <Tooltip formatter={(v) => formatEUR(Number(v))} cursor={{ fill: '#EEF2FA' }} />
+                <Tooltip {...sliceTooltip} content={<SliceTip labelKey="periodo" stack={chart.series} />} />
                 <Legend wrapperStyle={{ fontSize: 12 }} iconType="circle" iconSize={9} />
                 {chart.series.map((s, i) => (
                   <Bar key={s} dataKey={s} stackId="v" fill={SERIES[i % SERIES.length]} radius={i === chart.series.length - 1 ? [6, 6, 0, 0] : 0} />

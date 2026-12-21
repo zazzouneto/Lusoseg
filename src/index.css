@@ -42,3 +42,7 @@
 .privado .money { filter: blur(7px); user-select: none; }
 /* Valores com sublinhado tracejado, como nas apps de referência. */
 .dashed { text-decoration: underline dashed; text-underline-offset: 5px; text-decoration-thickness: 1px; }
+
+/* Gráficos de barras: ao passar o rato, a fatia apontada mantém a cor e as outras esbatem. */
+.grafico-fatias .recharts-bar-rectangle { transition: opacity 120ms; }
+.grafico-fatias:has(.recharts-bar-rectangle:hover) .recharts-bar-rectangle:not(:hover) { opacity: .35; }

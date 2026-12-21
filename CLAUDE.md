@@ -157,6 +157,7 @@ src/
 * Listas: **avatar com iniciais**, **chip de data** (dia + mês), valores com sublinhado tracejado e **botões circulares** (WhatsApp, concluir).
 * Folha de Ponto com navegação por mês `‹ Mês Ano › Hoje`; Leads com controlo segmentado Quadro | Lista.
 * Valores em € sempre com `<Money v={…} />` (respeita o modo privado). Toasts em pílula escura no topo.
+* **Dicas dos gráficos** (`components/ChartTooltip.tsx`): só o dado sob o rato, nunca a lista de todas as séries. Barras: `<Tooltip {...sliceTooltip} content={<SliceTip labelKey=… stack=… />} />` dentro de um contentor `.grafico-fatias` (esbate as outras fatias); linhas: `NearestLineTip` + `NearestDot`.
 * Topo fixo e compacto com **busca global** de clientes e apólices (`components/GlobalSearch.tsx`, atalho `/`), que abre o cliente em `/clientes?open=<id>`.
 * Etiqueta "Demo" no topo quando em modo demo.
 * **Linco** (lince-ibérico) é a mascote: `public/linco.webp` (corpo inteiro) e `public/linco-avatar.webp`; componentes em `components/Linco.tsx`. **Linco flutuante** no canto inferior direito (`LincoAdvisor`): alertas e conselhos do dia com atalhos, dica do dia e ligação ao suporte; abre sozinho uma vez por sessão se houver alertas. O WhatsApp de suporte fica logo acima. Também no ecrã de login.
