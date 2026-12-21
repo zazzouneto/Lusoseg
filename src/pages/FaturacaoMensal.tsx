@@ -3,9 +3,10 @@ import { Link } from 'react-router-dom'
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { TrendingDown, TrendingUp } from 'lucide-react'
 import { useData, useLookups } from '@/data/store'
-import { MONTHS, currentPeriod, formatEUR } from '@/lib/format'
+import { MONTHS, currentPeriod } from '@/lib/format'
 import { Money } from '@/lib/privacy'
 import type { UploadLineTotal } from '@/lib/types'
+import { SliceTip, sliceTooltip } from '@/components/ChartTooltip'
 import { Empty, Panel, Segmented } from '@/components/ui'
 
 const SERIES = ['#232B54', '#3B5199', '#6F84C4', '#A9B7E0', '#525C6E', '#94A3B8', '#D97706', '#059669', '#7C3AED', '#0EA5E9']
@@ -152,13 +153,13 @@ export function FaturacaoMensal() {
         yoy.data.every((d) => !d[String(year)] && !d[String(year - 1)]) ? (
           <Empty>Sem listas validadas em {year - 1} nem em {year}. <Link to="/relatorios-comissao" className="font-semibold text-accent">Carregar um relatório</Link></Empty>
         ) : (
-          <div className="money h-72">
+          <div className="money grafico-fatias h-72">
             <ResponsiveContainer>
               <BarChart data={yoy.data}>
                 <CartesianGrid vertical={false} stroke="#EEF2FA" />
                 <XAxis dataKey="mes" tick={{ fontSize: 12, fill: '#525C6E' }} axisLine={false} tickLine={false} />
                 <YAxis tickFormatter={(v: number) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v))} tick={{ fontSize: 12, fill: '#525C6E' }} width={40} axisLine={false} tickLine={false} />
-                <Tooltip formatter={(v) => formatEUR(Number(v))} cursor={{ fill: '#EEF2FA' }} />
+                <Tooltip {...sliceTooltip} content={<SliceTip labelKey="mes" />} />
                 <Legend wrapperStyle={{ fontSize: 12 }} iconType="circle" iconSize={9} />
                 <Bar dataKey={String(year - 1)} fill="#A9B7E0" radius={[6, 6, 0, 0]} />
                 <Bar dataKey={String(year)} fill="#232B54" radius={[6, 6, 0, 0]} />
@@ -172,13 +173,13 @@ export function FaturacaoMensal() {
         <Empty>Falta atualizar a base de dados para ver os ramos (patch <code>2026-12-21_faturacao_mensal.sql</code>).</Empty>
       ) : (
         <>
-          <div className="money h-72">
+          <div className="money grafico-fatias h-72">
             <ResponsiveContainer>
               <BarChart data={chart.data}>
                 <CartesianGrid vertical={false} stroke="#EEF2FA" />
                 <XAxis dataKey="mes" tick={{ fontSize: 12, fill: '#525C6E' }} axisLine={false} tickLine={false} />
                 <YAxis tickFormatter={(v: number) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v))} tick={{ fontSize: 12, fill: '#525C6E' }} width={40} axisLine={false} tickLine={false} />
-                <Tooltip formatter={(v) => formatEUR(Number(v))} cursor={{ fill: '#EEF2FA' }} />
+                <Tooltip {...sliceTooltip} content={<SliceTip labelKey="mes" stack={chart.series} />} />
                 <Legend wrapperStyle={{ fontSize: 12 }} iconType="circle" iconSize={9} />
                 {chart.series.map((s, i) => (
                   <Bar key={s} dataKey={s} stackId="m" fill={SERIES[i % SERIES.length]} radius={i === chart.series.length - 1 ? [6, 6, 0, 0] : 0} />

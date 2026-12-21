@@ -16,7 +16,7 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
 /** Cartão com título à esquerda e nota discreta à direita (ex.: "últimos 7 dias"). */
 export function Panel({ title, hint, children, className = '' }: { title: ReactNode; hint?: ReactNode; children: ReactNode; className?: string }) {
   return (
-    <section className={`card p-4 sm:px-5 ${className}`}>
+    <section className={`card min-w-0 p-4 sm:px-5 ${className}`}>
       <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-base font-bold">{title}</h2>
         {hint && <span className="text-xs text-graphite">{hint}</span>}
