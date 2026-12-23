@@ -71,6 +71,10 @@ psql -d lusotest -f supabase/tests/01_rls_test.sql        # deve terminar só co
 
 Cobre: códigos de ativação (uso único, invisíveis, só a Impact Force gera), convites (email certo, limite do plano, promotor não convida), isolamento entre promotores e entre mediadoras, sinistros (aviso de 3 dias, notas só da Direção), `promoter_id` forçado, apólices em clientes alheios, auto-promoção a admin, limite de promotores, comissionistas sem conta, carimbo da folha de ponto, etapas finais das leads e promotor desativado.
 
+## Cópias de segurança
+
+Todos os dias, encriptadas, para o Cloudflare R2: ver [`docs/BACKUP.md`](./docs/BACKUP.md).
+
 ## Deploy
 
 **GitHub Pages:** cada push para `main` publica via `.github/workflows/deploy-pages.yml`:
