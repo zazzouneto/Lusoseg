@@ -1,12 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { isDemo, supabase } from '@/lib/supabase'
-import { CLAIM_CHECK_DAYS, isActiveClient, type ClientDocument, type PendingMember, type Tenant, type Claim, type ClaimNote, type Client, type Insurer, type Lead, type Policy, type Profile, type TimesheetConfirmation, type TimesheetStatus, type ColumnMap, type InsurerColumnMap, type InsurerUpload, type InsurerUploadRow, type UploadLineTotal, type CommissionLine, normalizeStage } from '@/lib/types'
+import { CLAIM_CHECK_DAYS, isActiveClient, type PendingMember, type Tenant, type Claim, type ClaimNote, type Client, type Insurer, type Lead, type Policy, type Profile, type TimesheetConfirmation, type TimesheetStatus, type ColumnMap, type InsurerColumnMap, type InsurerUpload, type InsurerUploadRow, type UploadLineTotal, type CommissionLine, normalizeStage } from '@/lib/types'
 import { addDays, todayISO } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
 import { getMode, loadDb, saveDb, type LocalDb } from './local'
 import { validNif } from '@/lib/batimento'
 import { fetchAll } from '@/lib/fetchAll'
-import { docType, newDocPath, putFile, removeFile } from '@/lib/documentos'
 
 /**
  * Camada de dados única para a app.
@@ -26,8 +25,6 @@ interface DataState {
   timesheets: TimesheetConfirmation[]
   claims: Claim[]
   claimNotes: ClaimNote[]
-  /** null = a base de dados ainda não tem a tabela dos documentos (patch por correr). */
-  documents: ClientDocument[] | null
   /** Batimento (só a Direção vê). */
   columnMaps: InsurerColumnMap[]
   uploads: InsurerUpload[]
@@ -58,8 +55,6 @@ interface DataApi extends DataState {
   savePolicy: (policy: Omit<Policy, 'id' | 'active'>) => Promise<void>
   /** Editar a apólice. Anular/reativar (active) é só da Direção (trigger). */
   updatePolicy: (id: string, patch: Partial<Policy>) => Promise<void>
-  addDocument: (d: { client_id: string; policy_id: string | null; claim_id: string | null; file: File }) => Promise<void>
-  deleteDocument: (doc: ClientDocument) => Promise<void>
   setTimesheetStatus: (clientId: string, period: string, status: TimesheetStatus) => Promise<void>
   setProfileActive: (id: string, active: boolean) => Promise<void>
   /** Direção: % de comissão do promotor (e, na demo, se tem acesso à app). */
@@ -91,7 +86,7 @@ interface DataApi extends DataState {
 
 const DataContext = createContext<DataApi | null>(null)
 
-const empty: DataState = { loading: true, tenant: null, pendingMembers: [], profiles: [], insurers: [], clients: [], policies: [], leads: [], timesheets: [], claims: [], claimNotes: [], documents: [], columnMaps: [], uploads: [] }
+const empty: DataState = { loading: true, tenant: null, pendingMembers: [], profiles: [], insurers: [], clients: [], policies: [], leads: [], timesheets: [], claims: [], claimNotes: [], columnMaps: [], uploads: [] }
 
 const uid = () => crypto.randomUUID()
 
@@ -124,14 +119,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
         timesheets: demoDb.timesheets.filter((t) => ids.has(t.client_id)),
         claims: demoDb.claims.filter((c) => ids.has(c.client_id)),
         claimNotes: demoDb.claimNotes.filter((n) => demoDb.claims.some((c) => c.id === n.claim_id && ids.has(c.client_id))),
-        documents: demoDb.documents.filter((d) => ids.has(d.client_id)),
         columnMaps: mine ? demoDb.columnMaps : [],
         uploads: mine ? demoDb.uploads : [],
       })
       return
     }
     const sb = supabase
-    const [tenant, pending, profiles, insurers, clients, policies, leads, timesheets, claims, claimNotes, columnMaps, uploads, documents, team] = await Promise.all([
+    const [tenant, pending, profiles, insurers, clients, policies, leads, timesheets, claims, claimNotes, columnMaps, uploads, team] = await Promise.all([
       supabase.from('tenants').select('id,name,slug,max_promoters').single(),
       supabase.from('pending_members').select('id,email,full_name,phone,role,created_at').order('created_at'),
       supabase.from('profiles').select('*').order('full_name'),
@@ -144,15 +138,11 @@ export function DataProvider({ children }: { children: ReactNode }) {
       fetchAll((a, b) => sb.from('claim_notes').select('*').order('created_at').order('id').range(a, b)),
       supabase.from('insurer_column_maps').select('insurer_id,mapping,updated_at'),
       fetchAll((a, b) => sb.from('insurer_uploads').select('*').order('period', { ascending: false }).order('id').range(a, b)),
-      fetchAll((a, b) => sb.from('documents').select('*').order('created_at', { ascending: false }).order('id').range(a, b)),
       // Promotor: só lê o próprio perfil; dos colegas recebe os nomes, sem telefone nem comissão.
       profile.role === 'admin' ? null : supabase.rpc('team_names').order('full_name'),
     ])
     const err = [tenant, pending, profiles, insurers, clients, policies, leads, timesheets, claims, claimNotes, columnMaps, uploads].find((r) => r.error)?.error
     if (err) throw err
-    // A app pode ser publicada antes de o patch dos documentos correr: sem a tabela, o resto funciona.
-    const noDocuments = !!documents.error && ['42P01', 'PGRST205'].includes((documents.error as { code?: string }).code ?? '')
-    if (documents.error && !noDocuments) throw documents.error
     // Se team_names falhar (patch ainda por aplicar), só ficam por mostrar os nomes dos colegas.
     const own = new Set((profiles.data ?? []).map((p) => p.id))
     const colleagues = ((team?.data ?? []) as Profile[]).filter((p) => !own.has(p.id)).map((p) => ({ ...p, phone: null, commission_rate: null }))
@@ -171,7 +161,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
       timesheets: timesheets.data ?? [],
       claims: claims.data ?? [],
       claimNotes: claimNotes.data ?? [],
-      documents: noDocuments ? null : (documents.data ?? []),
       columnMaps: columnMaps.data ?? [],
       uploads: (uploads.data ?? []).map((u) => ({ ...u, total_premium: Number(u.total_premium), previous_total: u.previous_total === null ? null : Number(u.previous_total) })),
     })
@@ -295,35 +284,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
           return
         }
         ensureOk(await sb.from('policies').update(patch).eq('id', id))
-        await load()
-      },
-
-      async addDocument({ client_id, policy_id, claim_id, file }) {
-        const tenantId = state.tenant?.id
-        if (!tenantId) throw new Error('Mediadora por carregar.')
-        const path = newDocPath(tenantId, client_id, file.name)
-        const row = { client_id, policy_id, claim_id, name: file.name.slice(-200), path, mime_type: docType(file.name) ?? null, size_bytes: file.size }
-        await putFile(path, file)
-        if (!sb) {
-          setDemoDb((db) => ({ ...db, documents: [{ id: uid(), uploaded_by: profile?.id ?? null, created_at: new Date().toISOString(), ...row }, ...db.documents] }))
-          return
-        }
-        const r = await sb.from('documents').insert(row)
-        if (r.error) {
-          await removeFile(path).catch(() => undefined) // não deixar um ficheiro sem registo
-          throw r.error
-        }
-        await load()
-      },
-
-      async deleteDocument(doc) {
-        if (!sb) {
-          await removeFile(doc.path)
-          setDemoDb((db) => ({ ...db, documents: db.documents.filter((d) => d.id !== doc.id) }))
-          return
-        }
-        await removeFile(doc.path)
-        ensureOk(await sb.from('documents').delete().eq('id', doc.id))
         await load()
       },
 

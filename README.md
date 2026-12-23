@@ -67,7 +67,7 @@ createdb lusotest
 psql -d lusotest -f supabase/tests/00_supabase_stub.sql   # simula auth.uid() e o papel authenticated
 psql -d lusotest -f supabase/schema.sql
 psql -d lusotest -f supabase/tests/01_rls_test.sql        # deve terminar só com NOTICE "OK ..."
-# numa segunda base vazia, depois do stub e do schema: supabase/tests/02_anular_documentos_test.sql
+# numa segunda base vazia, depois do stub e do schema: supabase/tests/02_anular_test.sql
 ```
 
 Cobre: apagar clientes e apólices (só a Direção), comissão e telefone dos colegas (privados), códigos de ativação (uso único, invisíveis, só a Impact Force gera), convites (email certo, limite do plano, promotor não convida), isolamento entre promotores e entre mediadoras, sinistros (aviso de 3 dias, notas só da Direção), `promoter_id` forçado, apólices em clientes alheios, auto-promoção a admin, limite de promotores, comissionistas sem conta, carimbo da folha de ponto, etapas finais das leads e promotor desativado.

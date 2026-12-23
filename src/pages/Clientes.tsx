@@ -9,7 +9,6 @@ import { MONTHS, normalize, todayISO } from '@/lib/format'
 import { Money } from '@/lib/privacy'
 import { isActiveClient, LINES, type Client, type Policy } from '@/lib/types'
 import { Avatar, Badge, Empty, Field, PageHeader } from '@/components/ui'
-import { Documentos } from '@/components/Documentos'
 import { Modal } from '@/components/Modal'
 import { useToast } from '@/components/Toast'
 import { WhatsAppAction } from '@/components/WhatsAppButton'
@@ -256,9 +255,6 @@ export function Clientes() {
                       </ul>
                     </details>
                   )}
-                  <div className="mt-4 border-t border-line pt-3">
-                    <Documentos clientId={c.id} />
-                  </div>
                 </div>
               )}
             </li>
@@ -357,7 +353,7 @@ function CancelModal({ target, activePolicies, onClose, onConfirm }: {
         ) : (
           <>A apólice deixa de contar para a carteira e para as renovações.</>
         )}{' '}
-        O histórico e os documentos ficam guardados e pode reativar mais tarde.
+        O histórico fica guardado e pode reativar mais tarde.
       </p>
       <Field label="Motivo (opcional)">
         <input className="input" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ex.: mudou de mediador, vendeu a viatura" />
@@ -433,7 +429,7 @@ function ClientModal({ client, onClose, onSave, onCancelClient, isAdmin, promote
             {promoters.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
           </select>
           {client && f.promoter_id !== (client.promoter_id ?? '') && (
-            <span className="mt-1 block text-xs text-warn">O cliente, as apólices e os documentos passam para {f.promoter_id ? 'este promotor' : 'a Direção'}, incluindo as comissões já apuradas. Só ficam de fora as apólices com comissão indicada para outra pessoa.</span>
+            <span className="mt-1 block text-xs text-warn">O cliente e as apólices passam para {f.promoter_id ? 'este promotor' : 'a Direção'}, incluindo as comissões já apuradas. Só ficam de fora as apólices com comissão indicada para outra pessoa.</span>
           )}
         </Field>
       )}

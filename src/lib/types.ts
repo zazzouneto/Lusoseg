@@ -66,20 +66,6 @@ export interface Policy {
   cancel_reason?: string | null
 }
 
-/** Documento anexado a um cliente (e, opcionalmente, a uma apólice ou sinistro dele). */
-export interface ClientDocument {
-  id: string
-  client_id: string
-  policy_id: string | null
-  claim_id: string | null
-  name: string
-  path: string
-  mime_type: string | null
-  size_bytes: number
-  uploaded_by: string | null
-  created_at: string
-}
-
 export interface Lead {
   id: string
   promoter_id: string | null

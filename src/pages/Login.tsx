@@ -8,7 +8,6 @@ import { Wordmark } from '@/components/Layout'
 import { LincoAvatar } from '@/components/Linco'
 import { Segmented } from '@/components/ui'
 import { SupportWhatsAppButton } from '@/components/WhatsAppButton'
-import { removeFile } from '@/lib/documentos'
 import { DEMO_PILOT_CODE, getMode, loadDb, resetDb, type DemoMode } from '@/data/local'
 
 type Tab = 'entrar' | 'ativar' | 'convite'
@@ -384,7 +383,6 @@ export function Login() {
             <button
               type="button"
               onClick={() => {
-                for (const d of loadDb(mode).documents) void removeFile(d.path)
                 resetDb(mode)
                 setVersion((v) => v + 1)
                 toast(mode === 'zero' ? 'Base zerada de novo.' : 'Dados de exemplo repostos.')
