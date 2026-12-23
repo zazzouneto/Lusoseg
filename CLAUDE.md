@@ -214,6 +214,7 @@ src/
 * **Leituras do Supabase com mais de 1000 linhas:** usar sempre `fetchAll` (`lib/fetchAll.ts`), com uma ordem que termine numa coluna única. O Supabase corta cada pedido nas 1000 linhas sem dar erro.
 * **Clientes reservados:** `clients.reserved_email` guarda o email de um promotor convidado que ainda não tem conta; ao aceitar o convite, o trigger `profiles_reserved_clients` atribui-lhe esses clientes (nunca substitui um promotor já atribuído). Patch: `supabase/patches/2026-12-21_clientes_reservados.sql`.
 * **Cargas iniciais de carteiras** (dados pessoais de clientes) nunca entram no repositório: ficam só nos ficheiros do projeto e correm no SQL Editor.
+* **Backup diário** (`.github/workflows/backup.yml`, `scripts/backup/`, guia em `docs/BACKUP.md`): `pg_dump` de `public` + contas (`auth.users`, `auth.identities`), encriptado com `BACKUP_PASSPHRASE`, para o bucket `lusoseg-backups` do Cloudflare R2 (UE; 30 dias diárias, 1 ano mensais), com teste de restauro em cada execução. O repositório é público: nunca guardar cópias como artefacto nem imprimir dados nos registos. Se a app passar a usar outro esquema ou o Storage, acrescentá-lo à cópia.
 
 ### Pendentes conhecidos (próximos passos)
 * Validar o fluxo de ativação/convites num projeto Supabase real.

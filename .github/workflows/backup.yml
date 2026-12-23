@@ -1,0 +1,42 @@
+name: Backup diário
+
+# Cópia de segurança da base de dados (todas as mediadoras), encriptada, para o Cloudflare R2.
+# Guia de ativação e recuperação: docs/BACKUP.md
+# Este repositório é público e os registos também: nunca guardar a cópia como artefacto nem imprimir dados.
+on:
+  schedule:
+    - cron: '17 3 * * *' # 03:17 UTC (03:17 em Portugal no inverno, 04:17 no verão)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write # só para manter o agendamento ativo (último passo)
+
+concurrency:
+  group: backup
+
+jobs:
+  backup:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Copiar, encriptar, enviar e testar o restauro
+        run: scripts/backup/backup.sh
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: lusoseg-backups
+      # O GitHub desliga os agendamentos de repositórios públicos ao fim de 60 dias sem atividade.
+      - name: Manter o agendamento ativo
+        if: always()
+        run: gh api -X PUT "repos/$GITHUB_REPOSITORY/actions/workflows/backup.yml/enable"
+        env:
+          GH_TOKEN: ${{ github.token }}
