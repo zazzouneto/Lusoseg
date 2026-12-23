@@ -527,10 +527,24 @@ function applyUploadLocally(db: LocalDb, input: ValidateUploadInput, userId: str
       created.add(client.id)
     } else {
       fill(client.id, contact)
-      // Promotor indicado pela Direção no ecrã das apólices novas.
-      if (promoter_id && promoter_id !== client.promoter_id) clients = clients.map((c) => (c.id === client!.id ? { ...c, promoter_id } : c))
     }
     const cid = client.id
+    // Um cliente que já existe continua com quem está: a apólice nova é que fica com o promotor
+    // indicado. Só um cliente sem promotor e sem apólices passa para ele.
+    const given = promoter_id ?? (created.has(cid) ? lead?.promoter_id : null) ?? null
+    let current = clients.find((c) => c.id === cid)!.promoter_id
+    const setPromoter = (id: string | null) => {
+      clients = clients.map((c) => (c.id === cid ? { ...c, promoter_id: id } : c))
+      current = id
+    }
+    if (given && !current && !policies.some((p) => p.client_id === cid)) setPromoter(given)
+    else if (promoter_id !== undefined && !given && current && created.has(cid)) {
+      // Cliente criado nesta lista e afinal partilhado com a Direção: fica com a Direção.
+      const first = current
+      policies = policies.map((p) => (p.client_id === cid ? { ...p, promoter_id: p.promoter_id ?? first } : p))
+      setPromoter(null)
+    }
+    const policyPromoter = given === current ? null : given
 
     const line = row.line?.trim() || 'Não indicado'
     const premium = Math.max(row.premium, 0)
@@ -540,14 +554,14 @@ function applyUploadLocally(db: LocalDb, input: ValidateUploadInput, userId: str
       policyId = same.id
       policies = policies.map((p) =>
         p.id === same.id
-          ? { ...p, client_id: cid, active: true, line: row.line?.trim() || p.line, insured_object: row.insured_object || p.insured_object, renewal_month: row.renewal_month ?? p.renewal_month, annual_premium: premium }
+          ? { ...p, client_id: cid, promoter_id: promoter_id === undefined ? p.promoter_id : policyPromoter, active: true, line: row.line?.trim() || p.line, insured_object: row.insured_object || p.insured_object, renewal_month: row.renewal_month ?? p.renewal_month, annual_premium: premium }
           : p,
       )
     } else {
       policyId = uid()
       policies = [
         ...policies,
-        { id: policyId, client_id: cid, policy_number: row.policy_number, insurer_id: input.insurer_id, line, insured_object: row.insured_object || null, renewal_month: row.renewal_month ?? month, annual_premium: premium, active: true },
+        { id: policyId, client_id: cid, promoter_id: policyPromoter, policy_number: row.policy_number, insurer_id: input.insurer_id, line, insured_object: row.insured_object || null, renewal_month: row.renewal_month ?? month, annual_premium: premium, active: true },
       ]
     }
     newPolicies++
