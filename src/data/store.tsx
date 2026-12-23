@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { isDemo, supabase } from '@/lib/supabase'
-import { CLAIM_CHECK_DAYS, type PendingMember, type Tenant, type Claim, type ClaimNote, type Client, type Insurer, type Lead, type Policy, type Profile, type TimesheetConfirmation, type TimesheetStatus, type ColumnMap, type InsurerColumnMap, type InsurerUpload, type InsurerUploadRow, type UploadLineTotal, type CommissionLine, normalizeStage } from '@/lib/types'
+import { CLAIM_CHECK_DAYS, isActiveClient, type PendingMember, type Tenant, type Claim, type ClaimNote, type Client, type Insurer, type Lead, type Policy, type Profile, type TimesheetConfirmation, type TimesheetStatus, type ColumnMap, type InsurerColumnMap, type InsurerUpload, type InsurerUploadRow, type UploadLineTotal, type CommissionLine, normalizeStage } from '@/lib/types'
 import { addDays, todayISO } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
 import { getMode, loadDb, saveDb, type LocalDb } from './local'
@@ -53,6 +53,8 @@ interface DataApi extends DataState {
   updateLead: (id: string, patch: Partial<Lead>) => Promise<void>
   saveClient: (client: Partial<Client> & { name: string }) => Promise<void>
   savePolicy: (policy: Omit<Policy, 'id' | 'active'>) => Promise<void>
+  /** Editar a apólice. Anular/reativar (active) é só da Direção (trigger). */
+  updatePolicy: (id: string, patch: Partial<Policy>) => Promise<void>
   setTimesheetStatus: (clientId: string, period: string, status: TimesheetStatus) => Promise<void>
   setProfileActive: (id: string, active: boolean) => Promise<void>
   /** Direção: % de comissão do promotor (e, na demo, se tem acesso à app). */
@@ -258,10 +260,30 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
       async savePolicy(policy) {
         if (!sb) {
-          setDemoDb((db) => ({ ...db, policies: [...db.policies, { id: uid(), active: true, ...policy }] }))
+          setDemoDb((db) => {
+            const policies = [...db.policies, { id: uid(), active: true, ...policy }]
+            return { ...db, policies, clients: reviveClients(db.clients, policies) }
+          })
           return
         }
         ensureOk(await sb.from('policies').insert(policy))
+        await load()
+      },
+
+      async updatePolicy(id, patch) {
+        const current = state.policies.find((p) => p.id === id)
+        const next = { ...current, ...patch }
+        if (next.insurer_id && state.policies.some((p) => p.id !== id && p.insurer_id === next.insurer_id && p.policy_number === next.policy_number)) {
+          throw new Error('Já existe uma apólice com este número nesta seguradora.')
+        }
+        if (!sb) {
+          setDemoDb((db) => {
+            const policies = db.policies.map((p) => (p.id === id ? stampCancel(p, patch) : p))
+            return { ...db, policies, clients: reviveClients(db.clients, policies) }
+          })
+          return
+        }
+        ensureOk(await sb.from('policies').update(patch).eq('id', id))
         await load()
       },
 
@@ -383,8 +405,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
       },
 
       async updateClient(id, patch) {
+        const dup = patch.nif ? state.clients.find((c) => c.nif === patch.nif && c.id !== id) : undefined
+        if (dup) throw new Error(`O NIF ${patch.nif} já é de ${dup.name}.`)
         if (!sb) {
-          setDemoDb((db) => ({ ...db, clients: db.clients.map((c) => (c.id === id ? { ...c, ...patch } : c)) }))
+          setDemoDb((db) => ({
+            ...db,
+            clients: db.clients.map((c) => (c.id === id ? stampCancel(c, patch) : c)),
+            // Anular o cliente anula as apólices dele (na base de dados é um trigger).
+            policies: patch.active === false
+              ? db.policies.map((p) => (p.client_id === id && p.active ? stampCancel(p, { active: false, cancel_reason: patch.cancel_reason ?? 'Cliente anulado' }) : p))
+              : db.policies,
+          }))
           return
         }
         ensureOk(await sb.from('clients').update(patch).eq('id', id))
@@ -490,6 +521,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
   return <DataContext.Provider value={api}>{children}</DataContext.Provider>
 }
 
+/** Modo demo: data da anulação (na base de dados é o trigger guard_cancellation). */
+function stampCancel<T extends { active?: boolean; cancelled_at?: string | null; cancel_reason?: string | null }>(row: T, patch: Partial<T>): T {
+  const next = { ...row, ...patch }
+  if (next.active !== false) return { ...next, cancelled_at: null, cancel_reason: null }
+  return { ...next, cancelled_at: row.active === false ? row.cancelled_at : new Date().toISOString() }
+}
+
+/** Modo demo: um cliente anulado com uma apólice ativa volta à carteira. */
+const reviveClients = (clients: Client[], policies: Policy[]) =>
+  clients.map((c) => (!isActiveClient(c) && policies.some((p) => p.active && p.client_id === c.id) ? stampCancel(c, { active: true }) : c))
+
 /**
  * Modo demo: o mesmo que validate_insurer_upload (supabase/schema.sql) faz na base de dados.
  * Prémios, dados das coincidentes, clientes e apólices novas, ligação e confirmação das leads.
@@ -562,7 +604,7 @@ function applyUploadLocally(db: LocalDb, input: ValidateUploadInput, userId: str
       policyId = same.id
       policies = policies.map((p) =>
         p.id === same.id
-          ? { ...p, client_id: cid, promoter_id: promoter_id === undefined ? p.promoter_id : policyPromoter, active: true, line: row.line?.trim() || p.line, insured_object: row.insured_object || p.insured_object, renewal_month: row.renewal_month ?? p.renewal_month, annual_premium: premium }
+          ? { ...p, client_id: cid, promoter_id: promoter_id === undefined ? p.promoter_id : policyPromoter, active: true, cancelled_at: null, cancel_reason: null, line: row.line?.trim() || p.line, insured_object: row.insured_object || p.insured_object, renewal_month: row.renewal_month ?? p.renewal_month, annual_premium: premium }
           : p,
       )
     } else {
@@ -593,7 +635,7 @@ function applyUploadLocally(db: LocalDb, input: ValidateUploadInput, userId: str
       ...db.uploads.filter((u) => u !== old),
     ],
     uploadRows,
-    clients,
+    clients: reviveClients(clients, policies),
     policies,
     leads,
   }

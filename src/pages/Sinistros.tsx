@@ -425,7 +425,7 @@ function NewClaimModal({ onClose, onCreated }: { onClose: () => void; onCreated:
             }}
           >
             <option value="">—</option>
-            {clientPolicies.map((p) => <option key={p.id} value={p.id}>{p.policy_number} · {p.line}</option>)}
+            {clientPolicies.map((p) => <option key={p.id} value={p.id}>{p.policy_number} · {p.line}{p.active ? '' : ' (anulada)'}</option>)}
           </select>
         </Field>
         <Field label="Seguradora">

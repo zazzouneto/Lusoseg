@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { FileText, Search, X } from 'lucide-react'
 import { useData, useLookups } from '@/data/store'
 import { normalize } from '@/lib/format'
+import { isActiveClient } from '@/lib/types'
 import { Avatar } from './ui'
 
 /** Busca fixa de clientes e apólices, disponível em todos os ecrãs (atalho: tecla "/"). */
@@ -67,7 +68,7 @@ export function GlobalSearch() {
           <Avatar name={c.name} size="size-8" />
           <span className="min-w-0">
             <span className="block truncate text-sm font-semibold">{c.name}</span>
-            <span className="block text-xs text-graphite">NIF {c.nif ?? '—'}</span>
+            <span className="block text-xs text-graphite">NIF {c.nif ?? '—'}{isActiveClient(c) ? '' : ' · anulado'}</span>
           </span>
         </button>
       ))}
@@ -76,7 +77,7 @@ export function GlobalSearch() {
         <button key={p.id} onClick={() => go(p.client_id)} className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-soft-2">
           <span className="grid size-8 place-items-center rounded-full bg-soft-2 text-accent"><FileText className="size-4" /></span>
           <span className="min-w-0">
-            <span className="block truncate text-sm font-semibold">{p.policy_number} · {p.line}</span>
+            <span className="block truncate text-sm font-semibold">{p.policy_number} · {p.line}{p.active ? '' : ' · anulada'}</span>
             <span className="block truncate text-xs text-graphite">{client(p.client_id)?.name ?? '—'} · {insurerName(p.insurer_id)}{p.insured_object ? ` · ${p.insured_object}` : ''}</span>
           </span>
         </button>
