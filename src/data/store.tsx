@@ -116,7 +116,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
         loading: false,
         tenant: demoDb.tenant,
         pendingMembers: [],
-        profiles: demoDb.profiles,
+        profiles: mine ? demoDb.profiles : demoDb.profiles.map((p) => (p.id === profile.id ? p : { ...p, phone: null, commission_rate: null })),
         insurers: demoDb.insurers,
         clients,
         policies: demoDb.policies.filter((p) => ids.has(p.client_id)),
@@ -131,7 +131,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       return
     }
     const sb = supabase
-    const [tenant, pending, profiles, insurers, clients, policies, leads, timesheets, claims, claimNotes, columnMaps, uploads, documents] = await Promise.all([
+    const [tenant, pending, profiles, insurers, clients, policies, leads, timesheets, claims, claimNotes, columnMaps, uploads, documents, team] = await Promise.all([
       supabase.from('tenants').select('id,name,slug,max_promoters').single(),
       supabase.from('pending_members').select('id,email,full_name,phone,role,created_at').order('created_at'),
       supabase.from('profiles').select('*').order('full_name'),
@@ -145,17 +145,25 @@ export function DataProvider({ children }: { children: ReactNode }) {
       supabase.from('insurer_column_maps').select('insurer_id,mapping,updated_at'),
       fetchAll((a, b) => sb.from('insurer_uploads').select('*').order('period', { ascending: false }).order('id').range(a, b)),
       fetchAll((a, b) => sb.from('documents').select('*').order('created_at', { ascending: false }).order('id').range(a, b)),
+      // Promotor: só lê o próprio perfil; dos colegas recebe os nomes, sem telefone nem comissão.
+      profile.role === 'admin' ? null : supabase.rpc('team_names').order('full_name'),
     ])
     const err = [tenant, pending, profiles, insurers, clients, policies, leads, timesheets, claims, claimNotes, columnMaps, uploads].find((r) => r.error)?.error
     if (err) throw err
     // A app pode ser publicada antes de o patch dos documentos correr: sem a tabela, o resto funciona.
     const noDocuments = !!documents.error && ['42P01', 'PGRST205'].includes((documents.error as { code?: string }).code ?? '')
     if (documents.error && !noDocuments) throw documents.error
+    // Se team_names falhar (patch ainda por aplicar), só ficam por mostrar os nomes dos colegas.
+    const own = new Set((profiles.data ?? []).map((p) => p.id))
+    const colleagues = ((team?.data ?? []) as Profile[]).filter((p) => !own.has(p.id)).map((p) => ({ ...p, phone: null, commission_rate: null }))
     setState({
       loading: false,
       tenant: tenant.data,
       pendingMembers: pending.data ?? [],
-      profiles: (profiles.data ?? []).map((p) => ({ ...p, commission_rate: p.commission_rate == null ? null : Number(p.commission_rate) })),
+      profiles: [
+        ...(profiles.data ?? []).map((p) => ({ ...p, commission_rate: p.commission_rate == null ? null : Number(p.commission_rate) })),
+        ...colleagues,
+      ],
       insurers: insurers.data ?? [],
       clients: clients.data ?? [],
       policies: (policies.data ?? []).map((p) => ({ ...p, annual_premium: Number(p.annual_premium) })),

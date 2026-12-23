@@ -183,7 +183,7 @@ export function Clientes() {
                       </button>
                     )}
                   </div>
-                  {c.notes && <p className="mb-3 whitespace-pre-line text-sm text-graphite">{c.notes}</p>}
+                  {isAdmin && c.notes && <p className="mb-3 whitespace-pre-line text-sm text-graphite">{c.notes}</p>}
                   {!isActiveClient(c) && <p className="mb-3 text-sm text-graphite">{cancelText(c, 'Anulado')}</p>}
                   {/* Telemóvel: apólices em cartões */}
                   <ul className="space-y-2 sm:hidden">
@@ -398,7 +398,7 @@ function ClientModal({ client, onClose, onSave, onCancelClient, isAdmin, promote
             disabled={!f.name.trim() || !nifOk || !!sameNif}
             onClick={() =>
               onSave({
-                name: f.name.trim(), nif: f.nif || null, phone: f.phone.trim() || null, email: f.email.trim() || null, notes: f.notes.trim() || null,
+                name: f.name.trim(), nif: f.nif || null, phone: f.phone.trim() || null, email: f.email.trim() || null, ...(isAdmin ? { notes: f.notes.trim() || null } : {}),
                 requires_timesheet: f.requires_timesheet, timesheet_date: f.requires_timesheet ? f.timesheet_date || null : null, ...(isAdmin && (client || f.promoter_id) ? { promoter_id: f.promoter_id || null } : {}),
               })
             }
@@ -437,7 +437,7 @@ function ClientModal({ client, onClose, onSave, onCancelClient, isAdmin, promote
           )}
         </Field>
       )}
-      <Field label="Notas"><textarea className="input min-h-16" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>
+      {isAdmin && <Field label="Notas (só a Direção vê aqui)"><textarea className="input min-h-16" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} /></Field>}
       <label className="flex items-center gap-2 text-sm">
         <input type="checkbox" checked={f.requires_timesheet} onChange={(e) => setF({ ...f, requires_timesheet: e.target.checked })} />
         Entrega mensal de folha de férias

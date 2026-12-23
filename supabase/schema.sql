@@ -492,10 +492,21 @@ drop policy if exists tenants_select on public.tenants;
 create policy tenants_select on public.tenants for select to authenticated
   using (id = public.current_tenant_id());
 
--- profiles: todos veem a equipa da mediadora (nomes para filtros); admin gere.
+-- profiles: a Direção vê a equipa; cada promotor só a sua linha (a comissão e o telefone
+-- dos colegas são privados). Os nomes da equipa vêm de team_names().
 drop policy if exists profiles_select on public.profiles;
 create policy profiles_select on public.profiles for select to authenticated
-  using (tenant_id = public.current_tenant_id() or id = auth.uid());
+  using (id = auth.uid() or (public.is_admin() and tenant_id = public.current_tenant_id()));
+
+create or replace function public.team_names()
+returns table (id uuid, tenant_id uuid, role public.user_role, full_name text, active boolean, app_access boolean)
+language sql stable security definer set search_path = public as $$
+  select p.id, p.tenant_id, p.role, p.full_name, p.active, p.app_access
+    from public.profiles p where p.tenant_id = public.current_tenant_id()
+$$;
+revoke all on function public.team_names() from public, anon;
+grant execute on function public.team_names() to authenticated;
+
 drop policy if exists profiles_update_self on public.profiles;
 create policy profiles_update_self on public.profiles for update to authenticated
   using (id = auth.uid()) with check (id = auth.uid());
@@ -524,6 +535,15 @@ drop policy if exists policies_rw on public.policies;
 create policy policies_rw on public.policies for all to authenticated
   using (public.can_access_client(client_id))
   with check (public.can_access_client(client_id));
+
+-- Só a Direção apaga clientes e apólices (apagar um cliente leva as apólices e os sinistros).
+-- restrictive: soma-se às políticas acima em vez de as alargar.
+drop policy if exists clients_delete_admin on public.clients;
+create policy clients_delete_admin on public.clients as restrictive for delete to authenticated
+  using (public.is_admin());
+drop policy if exists policies_delete_admin on public.policies;
+create policy policies_delete_admin on public.policies as restrictive for delete to authenticated
+  using (public.is_admin());
 
 -- leads
 drop policy if exists leads_rw on public.leads;
