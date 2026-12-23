@@ -1,11 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { isDemo, supabase } from '@/lib/supabase'
-import { CLAIM_CHECK_DAYS, type PendingMember, type Tenant, type Claim, type ClaimNote, type Client, type Insurer, type Lead, type Policy, type Profile, type TimesheetConfirmation, type TimesheetStatus, type ColumnMap, type InsurerColumnMap, type InsurerUpload, type InsurerUploadRow, type UploadLineTotal, type CommissionLine, normalizeStage } from '@/lib/types'
+import { CLAIM_CHECK_DAYS, isActiveClient, type ClientDocument, type PendingMember, type Tenant, type Claim, type ClaimNote, type Client, type Insurer, type Lead, type Policy, type Profile, type TimesheetConfirmation, type TimesheetStatus, type ColumnMap, type InsurerColumnMap, type InsurerUpload, type InsurerUploadRow, type UploadLineTotal, type CommissionLine, normalizeStage } from '@/lib/types'
 import { addDays, todayISO } from '@/lib/format'
 import { useAuth } from '@/lib/auth'
 import { getMode, loadDb, saveDb, type LocalDb } from './local'
 import { validNif } from '@/lib/batimento'
 import { fetchAll } from '@/lib/fetchAll'
+import { docType, newDocPath, putFile, removeFile } from '@/lib/documentos'
 
 /**
  * Camada de dados única para a app.
@@ -25,6 +26,8 @@ interface DataState {
   timesheets: TimesheetConfirmation[]
   claims: Claim[]
   claimNotes: ClaimNote[]
+  /** null = a base de dados ainda não tem a tabela dos documentos (patch por correr). */
+  documents: ClientDocument[] | null
   /** Batimento (só a Direção vê). */
   columnMaps: InsurerColumnMap[]
   uploads: InsurerUpload[]
@@ -53,6 +56,10 @@ interface DataApi extends DataState {
   updateLead: (id: string, patch: Partial<Lead>) => Promise<void>
   saveClient: (client: Partial<Client> & { name: string }) => Promise<void>
   savePolicy: (policy: Omit<Policy, 'id' | 'active'>) => Promise<void>
+  /** Editar a apólice. Anular/reativar (active) é só da Direção (trigger). */
+  updatePolicy: (id: string, patch: Partial<Policy>) => Promise<void>
+  addDocument: (d: { client_id: string; policy_id: string | null; claim_id: string | null; file: File }) => Promise<void>
+  deleteDocument: (doc: ClientDocument) => Promise<void>
   setTimesheetStatus: (clientId: string, period: string, status: TimesheetStatus) => Promise<void>
   setProfileActive: (id: string, active: boolean) => Promise<void>
   /** Direção: % de comissão do promotor (e, na demo, se tem acesso à app). */
@@ -84,7 +91,7 @@ interface DataApi extends DataState {
 
 const DataContext = createContext<DataApi | null>(null)
 
-const empty: DataState = { loading: true, tenant: null, pendingMembers: [], profiles: [], insurers: [], clients: [], policies: [], leads: [], timesheets: [], claims: [], claimNotes: [], columnMaps: [], uploads: [] }
+const empty: DataState = { loading: true, tenant: null, pendingMembers: [], profiles: [], insurers: [], clients: [], policies: [], leads: [], timesheets: [], claims: [], claimNotes: [], documents: [], columnMaps: [], uploads: [] }
 
 const uid = () => crypto.randomUUID()
 
@@ -117,13 +124,14 @@ export function DataProvider({ children }: { children: ReactNode }) {
         timesheets: demoDb.timesheets.filter((t) => ids.has(t.client_id)),
         claims: demoDb.claims.filter((c) => ids.has(c.client_id)),
         claimNotes: demoDb.claimNotes.filter((n) => demoDb.claims.some((c) => c.id === n.claim_id && ids.has(c.client_id))),
+        documents: demoDb.documents.filter((d) => ids.has(d.client_id)),
         columnMaps: mine ? demoDb.columnMaps : [],
         uploads: mine ? demoDb.uploads : [],
       })
       return
     }
     const sb = supabase
-    const [tenant, pending, profiles, insurers, clients, policies, leads, timesheets, claims, claimNotes, columnMaps, uploads] = await Promise.all([
+    const [tenant, pending, profiles, insurers, clients, policies, leads, timesheets, claims, claimNotes, columnMaps, uploads, documents] = await Promise.all([
       supabase.from('tenants').select('id,name,slug,max_promoters').single(),
       supabase.from('pending_members').select('id,email,full_name,phone,role,created_at').order('created_at'),
       supabase.from('profiles').select('*').order('full_name'),
@@ -136,9 +144,13 @@ export function DataProvider({ children }: { children: ReactNode }) {
       fetchAll((a, b) => sb.from('claim_notes').select('*').order('created_at').order('id').range(a, b)),
       supabase.from('insurer_column_maps').select('insurer_id,mapping,updated_at'),
       fetchAll((a, b) => sb.from('insurer_uploads').select('*').order('period', { ascending: false }).order('id').range(a, b)),
+      fetchAll((a, b) => sb.from('documents').select('*').order('created_at', { ascending: false }).order('id').range(a, b)),
     ])
     const err = [tenant, pending, profiles, insurers, clients, policies, leads, timesheets, claims, claimNotes, columnMaps, uploads].find((r) => r.error)?.error
     if (err) throw err
+    // A app pode ser publicada antes de o patch dos documentos correr: sem a tabela, o resto funciona.
+    const noDocuments = !!documents.error && ['42P01', 'PGRST205'].includes((documents.error as { code?: string }).code ?? '')
+    if (documents.error && !noDocuments) throw documents.error
     setState({
       loading: false,
       tenant: tenant.data,
@@ -151,6 +163,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
       timesheets: timesheets.data ?? [],
       claims: claims.data ?? [],
       claimNotes: claimNotes.data ?? [],
+      documents: noDocuments ? null : (documents.data ?? []),
       columnMaps: columnMaps.data ?? [],
       uploads: (uploads.data ?? []).map((u) => ({ ...u, total_premium: Number(u.total_premium), previous_total: u.previous_total === null ? null : Number(u.previous_total) })),
     })
@@ -250,10 +263,59 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
       async savePolicy(policy) {
         if (!sb) {
-          setDemoDb((db) => ({ ...db, policies: [...db.policies, { id: uid(), active: true, ...policy }] }))
+          setDemoDb((db) => {
+            const policies = [...db.policies, { id: uid(), active: true, ...policy }]
+            return { ...db, policies, clients: reviveClients(db.clients, policies) }
+          })
           return
         }
         ensureOk(await sb.from('policies').insert(policy))
+        await load()
+      },
+
+      async updatePolicy(id, patch) {
+        const current = state.policies.find((p) => p.id === id)
+        const next = { ...current, ...patch }
+        if (next.insurer_id && state.policies.some((p) => p.id !== id && p.insurer_id === next.insurer_id && p.policy_number === next.policy_number)) {
+          throw new Error('Já existe uma apólice com este número nesta seguradora.')
+        }
+        if (!sb) {
+          setDemoDb((db) => {
+            const policies = db.policies.map((p) => (p.id === id ? stampCancel(p, patch) : p))
+            return { ...db, policies, clients: reviveClients(db.clients, policies) }
+          })
+          return
+        }
+        ensureOk(await sb.from('policies').update(patch).eq('id', id))
+        await load()
+      },
+
+      async addDocument({ client_id, policy_id, claim_id, file }) {
+        const tenantId = state.tenant?.id
+        if (!tenantId) throw new Error('Mediadora por carregar.')
+        const path = newDocPath(tenantId, client_id, file.name)
+        const row = { client_id, policy_id, claim_id, name: file.name.slice(-200), path, mime_type: docType(file.name) ?? null, size_bytes: file.size }
+        await putFile(path, file)
+        if (!sb) {
+          setDemoDb((db) => ({ ...db, documents: [{ id: uid(), uploaded_by: profile?.id ?? null, created_at: new Date().toISOString(), ...row }, ...db.documents] }))
+          return
+        }
+        const r = await sb.from('documents').insert(row)
+        if (r.error) {
+          await removeFile(path).catch(() => undefined) // não deixar um ficheiro sem registo
+          throw r.error
+        }
+        await load()
+      },
+
+      async deleteDocument(doc) {
+        if (!sb) {
+          await removeFile(doc.path)
+          setDemoDb((db) => ({ ...db, documents: db.documents.filter((d) => d.id !== doc.id) }))
+          return
+        }
+        await removeFile(doc.path)
+        ensureOk(await sb.from('documents').delete().eq('id', doc.id))
         await load()
       },
 
@@ -375,8 +437,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
       },
 
       async updateClient(id, patch) {
+        const dup = patch.nif ? state.clients.find((c) => c.nif === patch.nif && c.id !== id) : undefined
+        if (dup) throw new Error(`O NIF ${patch.nif} já é de ${dup.name}.`)
         if (!sb) {
-          setDemoDb((db) => ({ ...db, clients: db.clients.map((c) => (c.id === id ? { ...c, ...patch } : c)) }))
+          setDemoDb((db) => ({
+            ...db,
+            clients: db.clients.map((c) => (c.id === id ? stampCancel(c, patch) : c)),
+            // Anular o cliente anula as apólices dele (na base de dados é um trigger).
+            policies: patch.active === false
+              ? db.policies.map((p) => (p.client_id === id && p.active ? stampCancel(p, { active: false, cancel_reason: patch.cancel_reason ?? 'Cliente anulado' }) : p))
+              : db.policies,
+          }))
           return
         }
         ensureOk(await sb.from('clients').update(patch).eq('id', id))
@@ -482,6 +553,17 @@ export function DataProvider({ children }: { children: ReactNode }) {
   return <DataContext.Provider value={api}>{children}</DataContext.Provider>
 }
 
+/** Modo demo: data da anulação (na base de dados é o trigger guard_cancellation). */
+function stampCancel<T extends { active?: boolean; cancelled_at?: string | null; cancel_reason?: string | null }>(row: T, patch: Partial<T>): T {
+  const next = { ...row, ...patch }
+  if (next.active !== false) return { ...next, cancelled_at: null, cancel_reason: null }
+  return { ...next, cancelled_at: row.active === false ? row.cancelled_at : new Date().toISOString() }
+}
+
+/** Modo demo: um cliente anulado com uma apólice ativa volta à carteira. */
+const reviveClients = (clients: Client[], policies: Policy[]) =>
+  clients.map((c) => (!isActiveClient(c) && policies.some((p) => p.active && p.client_id === c.id) ? stampCancel(c, { active: true }) : c))
+
 /**
  * Modo demo: o mesmo que validate_insurer_upload (supabase/schema.sql) faz na base de dados.
  * Prémios, dados das coincidentes, clientes e apólices novas, ligação e confirmação das leads.
@@ -554,7 +636,7 @@ function applyUploadLocally(db: LocalDb, input: ValidateUploadInput, userId: str
       policyId = same.id
       policies = policies.map((p) =>
         p.id === same.id
-          ? { ...p, client_id: cid, promoter_id: promoter_id === undefined ? p.promoter_id : policyPromoter, active: true, line: row.line?.trim() || p.line, insured_object: row.insured_object || p.insured_object, renewal_month: row.renewal_month ?? p.renewal_month, annual_premium: premium }
+          ? { ...p, client_id: cid, promoter_id: promoter_id === undefined ? p.promoter_id : policyPromoter, active: true, cancelled_at: null, cancel_reason: null, line: row.line?.trim() || p.line, insured_object: row.insured_object || p.insured_object, renewal_month: row.renewal_month ?? p.renewal_month, annual_premium: premium }
           : p,
       )
     } else {
@@ -585,7 +667,7 @@ function applyUploadLocally(db: LocalDb, input: ValidateUploadInput, userId: str
       ...db.uploads.filter((u) => u !== old),
     ],
     uploadRows,
-    clients,
+    clients: reviveClients(clients, policies),
     policies,
     leads,
   }

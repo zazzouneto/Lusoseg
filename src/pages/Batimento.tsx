@@ -152,7 +152,8 @@ export function Batimento() {
   const followUp = useMemo(() => (result && prevMissing ? stillMissing(prevMissing, rows.map((r) => r.policy_number)) : null), [result, prevMissing, rows])
   const promoters = profiles.filter((p) => p.role === 'promoter' && p.active)
   // Uma apólice que volta a aparecer continua com quem recebia a comissão dela.
-  const returning = (n: string) => policies.find((p) => p.insurer_id === insurerId && p.policy_number === n)?.promoter_id
+  const known = (n: string) => policies.find((p) => p.insurer_id === insurerId && p.policy_number === n)
+  const returning = (n: string) => known(n)?.promoter_id
   const promoterFor = (f: NonNullable<typeof result>['fresh'][number]) => assign[f.row.policy_number] ?? returning(f.row.policy_number) ?? f.client?.promoter_id ?? f.lead?.promoter_id ?? ''
   const unassigned = result ? result.fresh.filter((f) => !promoterFor(f)).length : 0
 
@@ -600,6 +601,7 @@ export function Batimento() {
                         {f.row.policy_number}{f.row.line ? ` · ${f.row.line}` : ''}{f.row.nif ? ` · NIF ${f.row.nif}` : ''} · <Money v={f.row.premium} />
                         {f.client ? ' · cliente existente' : ' · cliente novo'}
                       </p>
+                      {createNew && known(f.row.policy_number)?.active === false && <p className="text-xs font-semibold text-warn">Estava anulada: volta a ficar ativa.</p>}
                     </div>
                     <select
                       className="input py-1.5 text-sm"

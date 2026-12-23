@@ -183,6 +183,14 @@ src/
 * **Aviso de 3 em 3 dias só para a Direção** (`next_check_date`): definido ao abrir (abertura + 3), reposto a hoje + 3 a cada nota ou "Sem novidades", limpo ao encerrar. Os promotores não veem o aviso.
 * Notas: só a Direção escreve (RLS); o promotor do cliente lê-as como "Observações da Direção". Só a Direção abre sinistros.
 
+### Editar, anular e documentos (patch `supabase/patches/2026-12-23_anular_e_documentos.sql`)
+* **Editar** cliente e apólice em Clientes (`updateClient` / `updatePolicy`): a Direção e o promotor do cliente. Só a Direção escolhe o promotor e "Comissão para" (`policies.promoter_id`).
+* **Anular** (nunca apagar): `active = false` em `clients`/`policies`, com `cancelled_at` (gravado pela BD) e `cancel_reason`. Só a Direção (trigger `guard_cancellation`). Anular o cliente anula as apólices ativas; uma apólice ativa reativa o cliente (também quando volta numa lista de comissão, com aviso no ecrã). Listas e totais usam `isActiveClient(c)` e `p.active`; a busca por texto encontra também os anulados.
+* **Documentos:** tabela `documents` + bucket privado `documentos` do Supabase Storage, caminho `<tenant>/<client>/<uuid>.<ext>` validado por `can_access_document_path` (na tabela e no Storage). Vê quem vê o cliente; anexa quem vê o cliente (num sinistro, só a Direção); apaga a Direção ou quem anexou. PDF, imagens, Word e Excel até 10 MB (limite no bucket e em `lib/documentos.ts`). Abre-se por link temporário de 60 s. Na demo os ficheiros ficam no IndexedDB.
+* Sem o patch, a app funciona e esconde os documentos (`documents === null`).
+* Os ficheiros do Storage **não** estão incluídos na cópia da base de dados: têm de ter cópia própria.
+* Testes: `supabase/tests/02_anular_documentos_test.sql` (base vazia, depois do stub e do schema).
+
 ### Batimento de listas (implementado, só Direção)
 * `lib/batimento.ts`: leitura de CSV (`;`/`,`, UTF-8 ou Windows-1252) e `.xlsx` (`read-excel-file`, carregado só quando preciso), deteção da linha de títulos, sugestão do mapa de colunas por sinónimos e `reconcile()`.
 * Cruzamento: nº de apólice normalizado (só letras/dígitos, sem zeros à esquerda) e, em fallback, NIF do cliente (+ ramo). Grupos: coincide, em falta, nova (com lead `fechado_aguardando` por nº de proposta ou NIF), agravamento (filtros > 5/10/15%).
@@ -220,7 +228,8 @@ src/
 * Validar o fluxo de ativação/convites num projeto Supabase real.
 * Dar acesso à app a um comissionista já criado (passar a carteira para a conta nova).
 * Branding white-label (cores/logótipo) a partir da BD.
-* Edição/remoção de clientes e apólices; ligação lead → cliente ao confirmar.
+* Cópia de segurança dos ficheiros do Storage (documentos).
+* Ligação lead → cliente ao confirmar.
 * Integrar os protótipos HTML de `prototypes/` quando forem adicionados (comparar UI).
 * Code-splitting das páginas (bundle > 500 kB por causa do Recharts).
 * Batimento: testar com ficheiros reais de cada seguradora.

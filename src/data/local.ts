@@ -1,4 +1,4 @@
-import { normalizeStage, type Claim, ClaimNote, Client, Insurer, InsurerColumnMap, InsurerUpload, InsurerUploadRow, Lead, Policy, Profile, Tenant, TimesheetConfirmation } from '@/lib/types'
+import { normalizeStage, type Claim, ClaimNote, Client, Insurer, InsurerColumnMap, InsurerUpload, InsurerUploadRow, ClientDocument, Lead, Policy, Profile, Tenant, TimesheetConfirmation } from '@/lib/types'
 import * as demo from './demo'
 import { demoCodes, markDemoCodeUsed } from '@/lib/platform'
 
@@ -19,6 +19,7 @@ export interface LocalDb {
   timesheets: TimesheetConfirmation[]
   claims: Claim[]
   claimNotes: ClaimNote[]
+  documents: ClientDocument[]
   columnMaps: InsurerColumnMap[]
   uploads: InsurerUpload[]
   uploadRows: Record<string, InsurerUploadRow[]>
@@ -37,7 +38,7 @@ export function seed(m: DemoMode): LocalDb {
       tenant: { ...demo.demoTenant, name: 'A sua mediadora' },
       profiles: [{ ...demo.demoProfiles[0] }],
       insurers: demo.demoInsurers,
-      clients: [], policies: [], leads: [], timesheets: [], claims: [], claimNotes: [], columnMaps: [], uploads: [], uploadRows: {},
+      clients: [], policies: [], leads: [], timesheets: [], claims: [], claimNotes: [], documents: [], columnMaps: [], uploads: [], uploadRows: {},
     }
   }
   return {
@@ -50,6 +51,7 @@ export function seed(m: DemoMode): LocalDb {
     timesheets: demo.demoTimesheets,
     claims: demo.demoClaims,
     claimNotes: demo.demoClaimNotes,
+    documents: demo.demoDocuments,
     columnMaps: [],
     uploads: demo.demoUploads,
     uploadRows: demo.demoUploadRows,

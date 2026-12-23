@@ -6,7 +6,7 @@ import { useData, useLookups } from '@/data/store'
 import { useAuth } from '@/lib/auth'
 import { MONTHS, currentPeriod, formatDate, todayISO } from '@/lib/format'
 import { feriasAlerts, feriasDueDate } from '@/lib/ferias'
-import { TIMESHEET_STATUS, type TimesheetStatus } from '@/lib/types'
+import { isActiveClient, TIMESHEET_STATUS, type TimesheetStatus } from '@/lib/types'
 import { Avatar, Badge, DateChip, Empty, Field, Panel, ProgressBar, Segmented } from '@/components/ui'
 import { useToast } from '@/components/Toast'
 
@@ -34,7 +34,7 @@ export function FolhaPonto() {
   const rows = useMemo(() => {
     const byClient = new Map(timesheets.filter((t) => t.period === period).map((t) => [t.client_id, t]))
     return clients
-      .filter((c) => c.requires_timesheet)
+      .filter((c) => c.requires_timesheet && isActiveClient(c))
       .map((c) => ({ client: c, ts: byClient.get(c.id), status: (byClient.get(c.id)?.status ?? 'pendente') as TimesheetStatus, due: feriasDueDate(c, period) }))
       .sort((a, b) => (a.due ?? '9999').localeCompare(b.due ?? '9999') || a.client.name.localeCompare(b.client.name))
   }, [clients, timesheets, period])
@@ -213,7 +213,7 @@ function AddTimesheetClient({ onClose }: { onClose: () => void }) {
   const { profile } = useAuth()
   const { clients, profiles, saveClient, updateClient } = useData()
   const toast = useToast()
-  const available = clients.filter((c) => !c.requires_timesheet)
+  const available = clients.filter((c) => !c.requires_timesheet && isActiveClient(c))
   const [tab, setTab] = useState<'existente' | 'novo'>(available.length ? 'existente' : 'novo')
   const [clientId, setClientId] = useState(available[0]?.id ?? '')
   const [f, setF] = useState({ name: '', nif: '', phone: '', promoter_id: '' })

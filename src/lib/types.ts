@@ -41,7 +41,13 @@ export interface Client {
   /** Folhas de Férias: data de entrega (repete todos os meses nesse dia). */
   timesheet_date?: string | null
   notes: string | null
+  /** false = anulado: fora da carteira, com o histórico guardado. Usar isActiveClient. */
+  active?: boolean
+  cancelled_at?: string | null
+  cancel_reason?: string | null
 }
+
+export const isActiveClient = (c: Pick<Client, 'active'>) => c.active !== false
 
 export interface Policy {
   id: string
@@ -55,6 +61,23 @@ export interface Policy {
   active: boolean
   /** Quem recebe a comissão desta apólice, quando não é o promotor do cliente (clientes partilhados). */
   promoter_id?: string | null
+  /** Preenchidos pela base de dados / Direção quando active = false. */
+  cancelled_at?: string | null
+  cancel_reason?: string | null
+}
+
+/** Documento anexado a um cliente (e, opcionalmente, a uma apólice ou sinistro dele). */
+export interface ClientDocument {
+  id: string
+  client_id: string
+  policy_id: string | null
+  claim_id: string | null
+  name: string
+  path: string
+  mime_type: string | null
+  size_bytes: number
+  uploaded_by: string | null
+  created_at: string
 }
 
 export interface Lead {

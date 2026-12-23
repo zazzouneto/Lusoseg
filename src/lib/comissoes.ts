@@ -1,4 +1,4 @@
-import { COMMISSION_DEDUCTION, DEFAULT_COMMISSION_RATE, type Client, type CommissionLine, type InsurerUpload, type Policy, type Profile } from './types'
+import { COMMISSION_DEDUCTION, DEFAULT_COMMISSION_RATE, isActiveClient, type Client, type CommissionLine, type InsurerUpload, type Policy, type Profile } from './types'
 
 /**
  * Comissões dos promotores, a partir das linhas dos Relatórios de Comissão validados:
@@ -21,7 +21,7 @@ export interface PromoterPortfolio {
   premium: number
 }
 
-/** Carteira de cada promotor: clientes dele (ou com apólices dele), apólices ativas e prémio anual. */
+/** Carteira de cada promotor: clientes dele (ou com apólices ativas dele), apólices ativas e prémio anual. */
 export function portfolios(policies: Policy[], clients: Client[]): Map<string, PromoterPortfolio> {
   const owners = policyOwners(policies, clients)
   const acc = new Map<string, { clients: Set<string>; policies: number; premium: number }>()
@@ -30,13 +30,13 @@ export function portfolios(policies: Policy[], clients: Client[]): Map<string, P
     acc.set(id, row)
     return row
   }
-  for (const c of clients) if (c.promoter_id) of(c.promoter_id).clients.add(c.id)
+  for (const c of clients) if (c.promoter_id && isActiveClient(c)) of(c.promoter_id).clients.add(c.id)
   for (const p of policies) {
     const id = owners.get(p.id)
     if (!id) continue
     const row = of(id)
-    row.clients.add(p.client_id)
     if (p.active) {
+      row.clients.add(p.client_id)
       row.policies++
       row.premium += p.annual_premium
     }

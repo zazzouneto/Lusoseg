@@ -1,4 +1,4 @@
-import type { Claim, ClaimNote, Client, Insurer, InsurerUpload, InsurerUploadRow, Lead, Policy, Profile, Tenant, TimesheetConfirmation } from '@/lib/types'
+import type { Claim, ClaimNote, Client, ClientDocument, Insurer, InsurerUpload, InsurerUploadRow, Lead, Policy, Profile, Tenant, TimesheetConfirmation } from '@/lib/types'
 import { addDays, currentPeriod, todayISO } from '@/lib/format'
 
 // Dados fictícios para o MODO DEMO (sem Supabase configurado). Nomes e NIFs inventados.
@@ -86,6 +86,16 @@ export const demoClaims: Claim[] = [
   { id: 'sn3', client_id: 'c6', policy_id: 'p10', insurer_id: 'i2', process_number: 'FR-SIN-30077', description: 'Quebra de vidro em viatura da frota.', status: 'em_curso', opened_at: addDays(t, -6), last_update_at: ago(1), next_check_date: addDays(t, 2), closed_at: null },
   { id: 'sn5', client_id: 'c5', policy_id: 'p8', insurer_id: 'i5', process_number: null, description: 'Queda de funcionária na receção. A aguardar nº de processo da Ageas.', status: 'aberto', opened_at: addDays(t, -1), last_update_at: ago(1), next_check_date: addDays(t, 2), closed_at: null },
   { id: 'sn4', client_id: 'c1', policy_id: 'p2', insurer_id: 'i3', process_number: 'MR-SIN-11002', description: 'Infiltração na loja.', status: 'encerrado', opened_at: addDays(t, -40), last_update_at: ago(12), next_check_date: null, closed_at: ago(12) },
+]
+
+// Os três abrem o mesmo PDF fictício (public/exemplos/).
+const demoDoc = (id: string, d: Pick<ClientDocument, 'client_id' | 'policy_id' | 'claim_id' | 'name' | 'uploaded_by'>, days: number): ClientDocument => ({
+  id, path: 'exemplos/documento_exemplo.pdf', mime_type: 'application/pdf', size_bytes: 21780, created_at: ago(days), ...d,
+})
+export const demoDocuments: ClientDocument[] = [
+  demoDoc('d1', { client_id: 'c2', policy_id: 'p3', claim_id: null, name: 'Condições particulares AU-55810.pdf', uploaded_by: 'u-ana' }, 60),
+  demoDoc('d2', { client_id: 'c2', policy_id: null, claim_id: 'sn1', name: 'Participação do sinistro.pdf', uploaded_by: 'u-admin' }, 9),
+  demoDoc('d3', { client_id: 'c3', policy_id: 'p4', claim_id: null, name: 'Apólice AT-90011.pdf', uploaded_by: 'u-joao' }, 30),
 ]
 
 export const demoClaimNotes: ClaimNote[] = [

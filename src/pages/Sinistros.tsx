@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/auth'
 import { formatDate, todayISO } from '@/lib/format'
 import { CLAIM_CHECK_DAYS, CLAIM_STATUS, type Claim, type ClaimStatus } from '@/lib/types'
 import { Avatar, Badge, DateChip, Empty, Field, PageHeader, Panel, Segmented } from '@/components/ui'
+import { Documentos } from '@/components/Documentos'
 import { Modal } from '@/components/Modal'
 import { useToast } from '@/components/Toast'
 import { WhatsAppAction } from '@/components/WhatsAppButton'
@@ -255,6 +256,8 @@ function ClaimModal({ id, onClose }: { id: string; onClose: () => void }) {
         )}
       </div>
 
+      <Documentos clientId={c.client_id} claimId={c.id} />
+
       {isAdmin && c.status !== 'encerrado' && (
         <div className="space-y-2">
           <textarea className="input min-h-20" placeholder="Ex.: Peritagem marcada para sexta-feira." value={body} onChange={(e) => setBody(e.target.value)} />
@@ -425,7 +428,7 @@ function NewClaimModal({ onClose, onCreated }: { onClose: () => void; onCreated:
             }}
           >
             <option value="">—</option>
-            {clientPolicies.map((p) => <option key={p.id} value={p.id}>{p.policy_number} · {p.line}</option>)}
+            {clientPolicies.map((p) => <option key={p.id} value={p.id}>{p.policy_number} · {p.line}{p.active ? '' : ' (anulada)'}</option>)}
           </select>
         </Field>
         <Field label="Seguradora">

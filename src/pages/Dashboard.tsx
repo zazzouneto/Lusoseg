@@ -8,7 +8,7 @@ import { MONTHS, currentPeriod, todayISO } from '@/lib/format'
 import { Money } from '@/lib/privacy'
 import { bucketReminders } from '@/lib/reminders'
 import { feriasAlerts } from '@/lib/ferias'
-import { LEAD_STAGES } from '@/lib/types'
+import { isActiveClient, LEAD_STAGES } from '@/lib/types'
 import { SliceTip, sliceTooltip } from '@/components/ChartTooltip'
 import { Avatar, DateChip, Empty, Kpi, Panel, ProgressBar } from '@/components/ui'
 import { useToast } from '@/components/Toast'
@@ -34,15 +34,15 @@ export function Dashboard() {
 
   const k = useMemo(() => {
     const active = policies.filter((p) => p.active)
-    const tsClients = clients.filter((c) => c.requires_timesheet)
-    const tsDone = timesheets.filter((t) => t.period === period && t.status === 'realizada').length
+    const tsClients = clients.filter((c) => c.requires_timesheet && isActiveClient(c))
+    const tsDone = timesheets.filter((t) => t.period === period && t.status === 'realizada' && tsClients.some((c) => c.id === t.client_id)).length
     const renew = active.filter((p) => p.renewal_month === month)
     return {
       tsDone, tsTotal: tsClients.length, tsPct: tsClients.length ? Math.round((tsDone / tsClients.length) * 100) : 0,
       closed: leads.filter((l) => l.stage === 'fechado_aguardando').length,
       confirmed: leads.filter((l) => l.stage === 'confirmado').length,
       renewCount: renew.length, renewVolume: renew.reduce((s, p) => s + p.annual_premium, 0),
-      clients: clients.length, policies: active.length,
+      clients: clients.filter(isActiveClient).length, policies: active.length,
     }
   }, [policies, clients, timesheets, leads, period, month])
 

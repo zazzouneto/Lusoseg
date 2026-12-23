@@ -1,4 +1,4 @@
-import type { Client, TimesheetConfirmation } from './types'
+import { isActiveClient, type Client, type TimesheetConfirmation } from './types'
 import { addDays, todayISO } from './format'
 
 /**
@@ -45,7 +45,7 @@ export function feriasAlerts(clients: Client[], timesheets: TimesheetConfirmatio
   const done = new Set(timesheets.filter((t) => t.status === 'realizada').map((t) => `${t.client_id}|${t.period}`))
   const limit = addDays(today, 7)
   const out: FeriasBuckets = { overdue: [], today: [], next7: [] }
-  for (const c of clients.filter((x) => x.requires_timesheet)) {
+  for (const c of clients.filter((x) => x.requires_timesheet && isActiveClient(x))) {
     for (const p of [shiftPeriod(period, -1), period, shiftPeriod(period, 1)]) {
       const due = feriasDueDate(c, p)
       if (!due || done.has(`${c.id}|${p}`)) continue
