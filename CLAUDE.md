@@ -193,6 +193,7 @@ src/
 * Planilhas de exemplo em `public/exemplos/` (Fidelidade CSV, Zurich XLSX) batem com os dados de exemplo; o demo tem as listas de Dez do ano anterior como base.
 
 ### Regras
+* **Permissões do promotor** (patch `supabase/patches/2026-12-23_permissoes_promotor.sql`): só a Direção apaga clientes e apólices (políticas `restrictive`); o promotor só lê a sua linha de `profiles` e recebe os nomes dos colegas por `team_names()`, sem telefone nem comissão. Não juntar campos privados a essa função.
 * **Segurança = RLS.** Esconder rotas no frontend é só UX; qualquer regra de acesso nova tem de existir em `supabase/schema.sql` e ser coberta em `supabase/tests/01_rls_test.sql`.
 * `tenant_id` e (para promotores) `promoter_id` são preenchidos por trigger — o frontend não deve confiar no valor que envia.
 * `confirmed_at` / `confirmed_by` da folha de ponto são gravados pela base de dados.

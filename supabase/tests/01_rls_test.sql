@@ -33,9 +33,17 @@ do $$ begin
   assert (select count(*) from clients) = 1, 'P1 deve ver 1 cliente';
   assert (select count(*) from policies) = 1, 'P1 deve ver 1 apolice';
   assert (select count(*) from leads) = 1, 'P1 deve ver 1 lead';
-  assert (select count(*) from profiles) = 3, 'P1 ve a equipa da mediadora (3)';
+  assert (select count(*) from profiles) = 1, 'P1 só lê o próprio perfil';
+  assert (select count(*) from team_names()) = 3, 'P1 ve os nomes da equipa da mediadora (3)';
   assert (select count(*) from tenants) = 1;
   raise notice 'OK isolamento promotor';
+end $$;
+-- P1 não apaga clientes nem apólices, mesmo os seus (só a Direção)
+delete from policies;
+delete from clients;
+do $$ begin
+  assert (select count(*) from clients) = 1 and (select count(*) from policies) = 1 and (select count(*) from claims) = 1, 'promotor apagou carteira';
+  raise notice 'OK promotor não apaga clientes nem apólices';
 end $$;
 -- P1 tries to create client for P2 -> forced to self
 insert into clients (name, promoter_id) values ('Novo do P1', 'b0000000-0000-0000-0000-000000000002');
